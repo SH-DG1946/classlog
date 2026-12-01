@@ -2,145 +2,346 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>쉬는 시간 기록장</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
-  :root{--bg:#f5f6f8;--card:#fff;--text:#1c1f24;--sub:#667085;--line:#e1e4ea;--main:#2457d6;--soft:#eaf0ff;--warn:#b42318}
-  @media (prefers-color-scheme:dark){:root{--bg:#111317;--card:#1a1d23;--text:#eceef2;--sub:#9aa3b2;--line:#2c313a;--main:#6e96ff;--soft:#222c47;--warn:#ff8a80}}
+  :root{
+    color-scheme:light dark;
+    --bg:#F6F5FF;--card:#fff;--text:#29284A;--sub:#5F5D7E;--line:#D6D3EF;
+    --main:#5A50D6;--link:#4A41C2;--soft:#ECEAFF;--softtext:#35307F;
+    --warnbg:#FFF3DF;--warntext:#6B4205;--warnline:#B7791F;--danger:#A3243B;--adbg:#ECECF1;
+    --shadow:0 10px 26px rgba(90,80,214,.12);
+    --title:'Gowun Dodum','Noto Sans KR',sans-serif;
+    --top:68px;--tabs:76px;
+  }
+  @media (prefers-color-scheme:dark){:root{
+    --bg:#15142A;--card:#222142;--text:#EEEDFB;--sub:#B8B6D6;--line:#44416E;
+    --main:#6A60E0;--link:#BDB7FF;--soft:#2F2D58;--softtext:#DAD7FF;
+    --warnbg:#3A2E15;--warntext:#FFD998;--warnline:#D69A3C;--danger:#FF9AAC;--adbg:#28273F;
+    --shadow:none;
+  }}
   *{box-sizing:border-box}
   [hidden]{display:none!important}
-  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif}
-  main{max-width:640px;margin:0 auto;padding:16px}
-  header{display:flex;justify-content:space-between;align-items:center;gap:8px}
-  h1{font-size:1.3rem;margin:8px 0}
-  h2{font-size:1.15rem;margin:0 0 12px}
-  h2 label{margin:0;color:var(--text);font-size:inherit}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
-  button,input,textarea,select{font:inherit;color:inherit}
-  button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px}
-  button.primary{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
-  input,textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
-  input[type=checkbox]{width:auto}
-  textarea{resize:vertical}
-  label{display:block;margin:10px 0 4px;color:var(--sub);font-size:.9rem}
-  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .row>.grow{flex:1;min-width:130px}
-  .row>span.grow:empty{min-width:0}
-  .check{display:flex;gap:6px;align-items:center;margin:0;color:var(--text)}
-  .chips{display:flex;flex-wrap:wrap;gap:6px}
-  .chips button{border-radius:99px;padding:5px 12px}
-  .chips button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:#fff}
-  .day{color:var(--sub);font-size:.9rem;margin:18px 2px 0}
-  .tag{background:var(--soft);border-radius:6px;padding:2px 8px;font-size:.85rem}
-  .body{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
-  .q{border-left:3px solid var(--warn);padding-left:10px}
-  .small{font-size:.85rem;color:var(--sub)}
-  .link{border:0;background:none;color:var(--sub);padding:4px 6px;font-size:.85rem}
-  #msg{position:sticky;bottom:12px;text-align:center;pointer-events:none}
-  #msg span{display:inline-block;background:var(--text);color:var(--bg);border-radius:99px;padding:8px 16px;font-size:.9rem}
-  button:disabled{opacity:.4;cursor:default}
-  dialog{width:min(440px,calc(100% - 32px));max-height:85vh;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:16px}
-  dialog::backdrop{background:#0008}
-  #subjectList{list-style:none;padding:0;margin:8px 0}
-  #subjectList li{display:flex;gap:4px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
-  #subjectList span{flex:1;overflow-wrap:anywhere}
-  .ad{min-height:120px}
-  .ad p{margin:0 0 6px}
+  html{background:var(--bg);scrollbar-gutter:stable}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 'Noto Sans KR',system-ui,sans-serif;word-break:keep-all;-webkit-tap-highlight-color:transparent}
+  h1,h2{font-family:var(--title);font-weight:400;margin:0}
+  button,input,textarea{font:inherit;color:inherit}
+  button{cursor:pointer;border:0;border-radius:999px;background:var(--card);min-height:44px;padding:0 18px;transition:transform .12s ease,background-color .15s ease}
+  button:active{transform:scale(.96)}
+  button:disabled{opacity:.45;cursor:default}
+  :focus-visible{outline:3px solid var(--main);outline-offset:2px}
+  input,textarea{width:100%;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:10px 16px;min-height:46px}
+  input:focus,textarea:focus{border-color:var(--main);outline:none}
+  textarea{border-color:var(--main);border-radius:20px;padding:14px 16px;resize:vertical;line-height:1.65}
+  ::placeholder{color:var(--sub);opacity:.8}
+  .primary{background:var(--main);color:#fff;font-weight:700;min-height:54px;box-shadow:var(--shadow)}
+  .link{background:none;color:var(--link);padding:0 8px;font-size:.88rem}
+  .sub{color:var(--sub);font-size:.85rem;margin:0}
+
+  /* ---------- 위 제목줄과 탭 ---------- */
+  #top{display:flex;align-items:center;gap:10px;height:var(--top);max-width:1120px;margin:0 auto;padding:0 20px;background:var(--bg)}
+  #top img{width:38px;height:38px;flex:none}
+  #top h1{font-size:1.4rem;margin-right:auto;white-space:nowrap}
+  #logout{color:var(--sub);font-size:.82rem;padding:0 14px}
+  #tabs{position:fixed;z-index:5;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 20px calc(14px + env(safe-area-inset-bottom));background:var(--card);border-radius:28px 28px 0 0;box-shadow:0 -6px 20px rgba(40,36,100,.08)}
+  #tabs button{display:flex;align-items:center;justify-content:center;gap:8px;background:transparent;color:var(--sub);font-size:.9rem}
+  #tabs button[aria-current=page]{background:var(--soft);color:var(--softtext);font-weight:700}
+  #tabs svg{width:20px;height:20px}
+
+  /* ---------- 화면 ---------- */
+  #screens{max-width:1120px;margin:0 auto;min-height:calc(100vh - var(--top));min-height:calc(100dvh - var(--top));background:var(--bg)}
+  .screen{padding:8px 20px calc(var(--tabs) + 40px);max-width:600px;margin:0 auto}
+  body.pushed .screen,#login{padding-bottom:40px}
+
+  /* 로딩 */
+  .spinner{width:34px;height:34px;border-radius:50%;border:4px solid var(--soft);border-top-color:var(--main);animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(1turn)}}
+  #loading{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;background:var(--bg)}
+  #loading img{width:76px;height:76px}
+  #loadingText{margin:0;color:var(--sub);font-size:.92rem}
+  .wait{display:flex;flex-direction:column;align-items:center;gap:12px;padding:56px 0;flex-basis:100%;color:var(--sub);font-size:.9rem}
+
+  /* 로그인 */
+  #login{text-align:center;padding-top:6vh}
+  #login .notes{position:relative;height:270px;max-width:340px;margin:0 auto 28px;text-align:left}
+  #login .notes div{position:absolute;width:230px;padding:16px 20px;border-radius:26px;font-family:var(--title);font-size:1.05rem}
+  #login .notes b{display:block;font-family:'Noto Sans KR',sans-serif;font-size:.76rem;margin-bottom:4px}
+  #login .notes div:nth-child(1){left:0;top:14px;background:#E5EDFF;color:#2A4BA8;transform:rotate(-6deg)}
+  #login .notes div:nth-child(2){right:0;top:94px;background:#FFEFD8;color:#7A4B06;transform:rotate(5deg)}
+  #login .notes div:nth-child(3){left:20px;top:174px;background:#E2F5EC;color:#17684A;transform:rotate(-3deg)}
+  .brand{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:10px}
+  .brand img{width:48px;height:48px}
+  .brand h1{font-size:1.85rem}
+  #google{width:100%;max-width:360px;margin-top:28px;display:inline-flex;align-items:center;justify-content:center;gap:10px}
+  #google .spinner{width:20px;height:20px;border-width:3px;border-color:#ffffff55;border-top-color:#fff}
+
+  /* 기록하기 */
+  .progress{display:flex;align-items:center;gap:6px;min-height:28px}
+  .progress i{flex:1;height:6px;border-radius:9px;background:var(--line);transition:background-color .3s}
+  .progress i.on{background:var(--main)}
+  #progress{margin:0 0 0 6px;color:var(--sub);font-size:.85rem;white-space:nowrap}
+  .head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 8px}
+  .head b{font-size:.95rem}
+  .head input{width:auto;border-color:transparent;border-radius:999px;font-size:.9rem}
+  #periods{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+  #periods button{padding:0;border-radius:14px;font-size:.9rem;border:2px solid transparent}
+  #periods button[aria-pressed=true]{background:var(--main);border-color:var(--text);color:#fff;font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chips button{display:inline-flex;align-items:center;gap:7px;padding:0 14px;border:2px solid var(--line);font-size:.9rem}
+  .chips button::before{content:"";width:10px;height:10px;margin:0 3px;border-radius:50%;background:var(--c,#8B89A8);flex:none}
+  .chips button[aria-pressed=true]{background:var(--c,#454364);border-color:var(--c,#454364);color:#fff;font-weight:700;box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--c,#454364)}
+  .chips button[aria-pressed=true]::before{width:6px;height:11px;margin:-3px 5px 0 5px;border-radius:0;background:none;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+  #custom{margin-top:12px}
+  #pane{background:var(--bg);padding-top:2px}
+  #history{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+  .meta{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-left:4px;font-weight:700;font-size:.92rem}
+  .past{display:flex;gap:4px;align-items:flex-start;padding:11px 6px 12px 16px;border-radius:20px;background:var(--soft)}
+  .past div{flex:1;min-width:0}
+  .past small{display:block;color:var(--softtext);font-size:.8rem}
+  .past p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .step h2{font-size:1.45rem;margin:20px 0 4px}
+  .step .sub{margin-bottom:8px}
+  .step textarea{margin-top:6px;display:block}
+  .actions{display:flex;gap:8px;margin-top:18px}
+  .actions button{padding:0 24px}
+  #next{flex:1;font-size:1.05rem}
+  .hint{display:none}
+
+  /* 찾아보기 */
+  .filters .bar{margin-bottom:6px}
+  .filters input[type=search]{border-color:transparent;border-radius:999px;box-shadow:var(--shadow)}
+  #filterSubject{display:flex;gap:6px;overflow-x:auto;padding:12px 2px}
+  #filterSubject button{flex:none;font-size:.88rem;color:var(--sub)}
+  #filterSubject button[aria-pressed=true]{background:var(--text);color:var(--bg);font-weight:700}
+  .filterrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .filterrow input[type=date]{flex:1 1 0;min-width:130px;width:auto;padding:8px 8px;border-color:transparent;border-radius:999px;font-size:.85rem}
+  .toggle{position:relative;display:inline-flex}
+  .toggle input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+  .toggle span{display:flex;align-items:center;min-height:44px;padding:0 8px;white-space:nowrap;border-radius:999px;background:var(--card);border:2px solid transparent;font-size:.85rem}
+  .toggle input:checked+span{background:var(--warnbg);color:var(--warntext);border-color:var(--warnline);font-weight:700}
+  .toggle input:focus-visible+span{outline:3px solid var(--main);outline-offset:2px}
+  #status{margin:10px 4px 0}
+  #list{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;align-content:flex-start}
+  .day{flex-basis:100%;margin:12px 4px 0;color:var(--sub);font-size:.88rem;font-weight:700}
+  .empty{flex-basis:100%;text-align:center;color:var(--sub);margin:48px 0}
+  .card{flex:1 1 100%;min-width:0;background:var(--card);border-radius:24px;padding:10px 14px 16px 16px}
+  .cardhead{display:flex;align-items:center;gap:8px}
+  .cardhead .when{flex:1;color:var(--sub);font-size:.85rem}
+  .tag{padding:3px 12px;border-radius:999px;font-size:.85rem;font-weight:700;background:var(--soft);background:color-mix(in srgb,var(--c) 14%,var(--card));color:var(--text);color:color-mix(in srgb,var(--c) 72%,var(--text));overflow-wrap:anywhere}
+  .cardhead .link{color:var(--sub)}
+  .body{margin:6px 2px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  .note{margin:10px 0 0;padding:9px 14px;border-radius:16px;font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .note b{display:block;font-size:.76rem}
+  .note.q{background:var(--warnbg);color:var(--warntext)}
+  .note.exam{background:var(--soft);color:var(--softtext)}
+
+  /* 광고: 설정값이 없으면 만들어지지 않습니다. */
+  .ad{flex-basis:100%;min-width:0;margin:12px 0;padding:8px 12px;border-radius:12px;background:var(--adbg);min-height:110px}
+  .ad p{margin:0 0 4px;font-size:.7rem;color:var(--sub)}
   .ad:has(ins[data-ad-status=unfilled]){display:none}
+  #recordAd{margin-top:22px}
+  #recordAd .ad{margin:0;padding-bottom:12px}
+  #recordAd+.actions{margin-top:26px;padding-top:24px;border-top:1px solid var(--line)}
+  #recordAd:empty+.actions,#recordAd[hidden]+.actions{margin-top:18px;padding-top:0;border-top:0}
+
+  /* 과목 설정 */
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
+  .bar h2{font-size:1.45rem;margin-right:auto}
+  #addForm{display:flex;gap:8px}
+  #addForm button{flex:none;background:var(--soft);color:var(--softtext);font-weight:700}
+  #settingsError{color:var(--danger);margin:8px 4px 0;min-height:1.3em}
+  #subjectList{list-style:none;margin:6px 0 10px;padding:4px 8px 4px 18px;border-radius:24px;background:var(--card)}
+  #subjectList:empty{display:none}
+  #subjectList li{display:flex;align-items:center;min-height:52px}
+  #subjectList span{flex:1;overflow-wrap:anywhere}
+  #subjectList button{min-width:44px;padding:0 6px;background:none;color:var(--sub);font-size:.85rem}
+  #subjectList li button:last-child{color:var(--danger)}
+  .actions.settings button{flex:1}
+  .actions.settings .primary{flex:2}
+
+  #msg{position:fixed;z-index:15;left:0;right:0;top:calc(var(--top) - 8px + env(safe-area-inset-top));text-align:center;pointer-events:none}
+  #msg span{display:inline-block;max-width:90%;background:var(--text);color:var(--bg);border-radius:999px;padding:10px 20px;font-size:.9rem;animation:drop .25s ease}
+  @keyframes drop{from{opacity:0;transform:translateY(-10px)}}
+
+  /* ---------- PC: 넓은 화면 ---------- */
+  @media (min-width:900px){
+    :root{--top:84px}
+    #top{padding:0 32px}
+    #tabs{top:16px;bottom:auto;left:50%;right:auto;transform:translateX(-50%);width:340px;padding:4px;border-radius:999px;box-shadow:var(--shadow)}
+    .screen{max-width:none;padding:8px 32px 48px}
+    body.pushed .screen{padding-bottom:48px}
+    #login{max-width:600px}
+    #form{max-width:1060px;margin:0 auto}
+    .columns{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px;align-items:start;margin-top:8px}
+    #setup{background:var(--card);border-radius:28px;padding:8px 24px 28px}
+    #periods button,.head input{background:var(--bg)}
+    #periods button[aria-pressed=true]{background:var(--main)}
+    #setup .chips button:not([aria-pressed=true]){background:var(--bg)}
+    #setup .chips button[aria-pressed=true]{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--c,#454364)}
+    #history .meta{display:none}
+    #history{margin-top:0}
+    .step textarea{min-height:260px}
+    #form[data-step=edit] .step textarea{min-height:100px}
+    .hint{display:block;margin-top:10px;text-align:right}
+    #browse{display:grid;grid-template-columns:320px minmax(0,1fr);gap:32px;align-items:start}
+    #browse[hidden]{display:none}
+    .filters{position:sticky;top:16px}
+    #filterSubject{flex-wrap:wrap;overflow:visible}
+    .filterrow input[type=date]{flex-basis:100%}
+    .toggle{flex:1}
+    .toggle span{flex:1;justify-content:center}
+    .day:first-child{margin-top:0}
+    .card{flex:1 1 320px}
+    #settingsScreen{max-width:640px}
+  }
+  @media (max-width:899px){
+    #form[data-step="2"] #setup,#form[data-step="3"] #setup{display:none}
+  }
+
+  /* ---------- 화면 전환: 들어가면 오른쪽에서, 뒤로 가면 오른쪽으로 ---------- */
+  #top{view-transition-name:top}
+  #tabs{view-transition-name:tabs}
+  ::view-transition-group(top),::view-transition-group(tabs){z-index:10}
+  ::view-transition-old(root),::view-transition-new(root){animation:none}
+  ::view-transition-old(root){display:none}
+  ::view-transition-group(screen){animation:none;overflow:clip}
+  ::view-transition-old(screen),::view-transition-new(screen){mix-blend-mode:normal;animation:.36s cubic-bezier(.32,.72,0,1) both;background:var(--bg)}
+  :root[data-dir=forward]::view-transition-old(screen){animation-name:to-left;z-index:1}
+  :root[data-dir=forward]::view-transition-new(screen){animation-name:from-right;z-index:2;box-shadow:-12px 0 30px rgba(20,16,60,.14)}
+  :root[data-dir=back]::view-transition-old(screen){animation-name:to-right;z-index:2;box-shadow:-12px 0 30px rgba(20,16,60,.14)}
+  :root[data-dir=back]::view-transition-new(screen){animation-name:from-left;z-index:1}
+  @keyframes from-right{from{transform:translateX(100%)}}
+  @keyframes to-left{to{transform:translateX(-28%);opacity:.4}}
+  @keyframes to-right{to{transform:translateX(100%)}}
+  @keyframes from-left{from{transform:translateX(-28%);opacity:.4}}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}#msg span{animation:none}}
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>쉬는 시간 기록장</h1>
-    <button id="logout" hidden>로그아웃</button>
-  </header>
+<div id="loading" role="status">
+  <img src="./icon.svg" alt="">
+  <div class="spinner" aria-hidden="true"></div>
+  <p id="loadingText">불러오는 중…<br>계속 이 화면이면 인터넷 연결을 확인해 주세요.</p>
+</div>
 
-  <section id="loading" class="card">불러오는 중… 계속 이 화면이면 인터넷 연결을 확인해 주세요.</section>
+<header id="top" hidden>
+  <img src="./icon.svg" alt="">
+  <h1>쉬는 시간 기록장</h1>
+  <button type="button" id="logout">로그아웃</button>
+</header>
 
-  <section id="login" class="card" hidden>
-    <p>방금 배운 것을 짧게 적고, 나중에 다시 찾아보세요.</p>
-    <button id="google" class="primary">Google 계정으로 로그인</button>
-    <p class="small">카카오톡 같은 앱 안의 브라우저에서는 로그인이 안 될 수 있어요. Chrome이나 Safari에서 열어 주세요.</p>
-    <p id="loginError" class="small" role="alert"></p>
+<main id="screens">
+  <section id="login" class="screen" hidden>
+    <div class="notes" aria-hidden="true">
+      <div><b>수학</b>꼭짓점부터 확인하기</div>
+      <div><b>이 부분이 헷갈렸어요</b>what과 that의 차이?</div>
+      <div><b>통합과학</b>산화와 환원 정리</div>
+    </div>
+    <div class="brand"><img src="./icon.svg" alt=""><h1>쉬는 시간 기록장</h1></div>
+    <p class="sub">방금 배운 것을 짧게 적고, 나중에 다시 찾아보세요.</p>
+    <button type="button" id="google" class="primary"><span>Google 계정으로 로그인</span></button>
+    <p class="sub" style="margin-top:14px">카카오톡 같은 앱 안의 브라우저에서는 로그인이 안 될 수 있어요.<br>Chrome이나 Safari에서 열어 주세요.</p>
+    <p id="loginError" class="sub" role="alert" style="margin-top:10px;color:var(--danger)"></p>
   </section>
 
-  <div id="app" hidden>
-    <form id="form" class="card" novalidate>
-      <div class="row">
-        <div class="grow"><input id="date" type="date" aria-label="날짜"></div>
-        <div class="grow">
-          <select id="period" aria-label="교시">
-            <option value="1">1교시</option><option value="2">2교시</option><option value="3">3교시</option>
-            <option value="4">4교시</option><option value="5">5교시</option><option value="6">6교시</option>
-            <option value="7">7교시</option><option value="8">8교시</option><option value="0">기타</option>
-          </select>
+  <section id="record" class="screen" aria-label="기록하기" hidden>
+    <form id="form" data-step="1" novalidate>
+      <div class="progress">
+        <i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i>
+        <p id="progress" role="status"></p>
+      </div>
+      <div class="columns">
+        <div id="setup">
+          <div class="head">
+            <b id="periodTitle">교시</b>
+            <input id="date" type="date" aria-label="날짜">
+          </div>
+          <div id="periods" role="group" aria-labelledby="periodTitle"></div>
+          <div class="head">
+            <b id="subjectTitle">과목</b>
+            <button type="button" id="openSettings" class="link" disabled>과목 설정</button>
+          </div>
+          <div id="subjects" class="chips" role="group" aria-labelledby="subjectTitle"></div>
+          <input id="custom" maxlength="20" placeholder="예) 음악" aria-label="과목 직접 입력" hidden>
+        </div>
+        <div id="pane">
+          <div id="history"></div>
+          <div class="step" data-step="1">
+            <h2><label for="content">오늘은 무엇을 배웠나요?</label></h2>
+            <textarea id="content" rows="4" maxlength="5000"></textarea>
+          </div>
+          <div class="step" data-step="2" hidden>
+            <h2><label for="question">헷갈린 것을 적어보세요</label></h2>
+            <p class="sub">없으면 비워 두고 넘어가도 돼요.</p>
+            <textarea id="question" rows="3" maxlength="1000"></textarea>
+          </div>
+          <div class="step" data-step="3" hidden>
+            <h2><label for="exam">시험에 중요한 건 무엇일까요?</label></h2>
+            <p class="sub">없으면 비워 두고 저장해도 돼요.</p>
+            <textarea id="exam" rows="3" maxlength="1000"></textarea>
+          </div>
+          <div id="recordAd" hidden></div>
+          <div class="actions">
+            <button type="button" id="back" hidden>이전</button>
+            <button type="button" id="cancel" hidden>수정 취소</button>
+            <button id="next" class="primary">다음</button>
+          </div>
+          <p class="sub hint">Ctrl(⌘) + Enter로도 넘어갈 수 있어요.</p>
         </div>
       </div>
-      <p id="progress" class="small"></p>
-
-      <div class="step" data-step="0">
-        <h2 id="q0">이번 시간은 어떤 과목이었나요?</h2>
-        <div id="subjects" class="chips" role="group" aria-labelledby="q0"></div>
-        <input id="custom" maxlength="20" placeholder="과목 이름 입력" aria-label="과목 직접 입력" hidden style="margin-top:8px">
-        <p><button type="button" id="openSettings" class="link" disabled>⚙ 과목 설정</button></p>
-      </div>
-      <div class="step" data-step="1">
-        <h2><label for="content">오늘은 무엇을 배웠나요?</label></h2>
-        <textarea id="content" rows="5" maxlength="5000" placeholder="핵심만 2~3줄이면 충분해요"></textarea>
-      </div>
-      <div class="step" data-step="2">
-        <h2><label for="question">헷갈리거나 더 궁금한 것이 있었나요?</label></h2>
-        <textarea id="question" rows="3" maxlength="1000" placeholder="없으면 비워 두고 다음으로"></textarea>
-      </div>
-      <div class="step" data-step="3">
-        <h2>시험에 중요해 보이는 내용인가요?</h2>
-        <label class="check"><input id="important" type="checkbox"> 네, 중요해요</label>
-      </div>
-
-      <div class="row" style="margin-top:14px">
-        <button type="button" id="back">이전</button>
-        <button type="button" id="cancel" hidden>수정 취소</button>
-        <span class="grow"></span>
-        <button id="next" class="primary">다음</button>
-      </div>
-      <p class="small">Ctrl(⌘) + Enter로도 넘어갈 수 있어요.</p>
     </form>
+  </section>
 
-    <section class="card">
-      <h2>찾아보기</h2>
-      <input id="search" type="search" placeholder="검색어 (띄어 쓰면 모두 포함)" aria-label="검색어">
-      <div class="row" style="margin-top:8px">
-        <select id="filterSubject" class="grow" aria-label="과목 필터"></select>
-        <input id="filterDate" class="grow" type="date" aria-label="날짜 필터">
+  <section id="browse" class="screen" aria-label="찾아보기" hidden>
+    <div class="filters">
+      <div class="bar">
+        <h2>찾아보기</h2>
+        <button type="button" id="reset" class="link">조건 초기화</button>
       </div>
-      <div class="row" style="margin-top:10px">
-        <label class="check"><input id="onlyImportant" type="checkbox"> 중요만</label>
-        <label class="check grow"><input id="onlyQuestion" type="checkbox"> 헷갈린 것만</label>
-        <button type="button" id="reset">초기화</button>
+      <input id="search" type="search" placeholder="예) 이차함수" aria-label="검색어">
+      <div id="filterSubject" role="group" aria-label="과목 거르기"></div>
+      <div class="filterrow">
+        <input id="filterDate" type="date" aria-label="날짜 거르기">
+        <label class="toggle"><input id="onlyImportant" type="checkbox"><span>시험 내용</span></label>
+        <label class="toggle"><input id="onlyQuestion" type="checkbox"><span>헷갈린 것</span></label>
       </div>
-      <p id="status" class="small"></p>
-    </section>
+      <p id="status" class="sub" role="status"></p>
+    </div>
     <div id="list"></div>
-  </div>
-  <dialog id="settings" aria-labelledby="settingsTitle">
-    <h2 id="settingsTitle">과목 설정</h2>
-    <form id="addForm" class="row">
-      <input id="newSubject" class="grow" maxlength="20" placeholder="새 과목 이름" aria-label="새 과목 이름">
+  </section>
+
+  <section id="settingsScreen" class="screen" aria-labelledby="settingsTitle" hidden>
+    <div class="bar">
+      <h2 id="settingsTitle">과목 설정</h2>
+      <button type="button" id="defaults" class="link">기본 목록</button>
+    </div>
+    <form id="addForm">
+      <input id="newSubject" maxlength="20" placeholder="예) 음악" aria-label="새 과목 이름">
       <button>추가</button>
     </form>
-    <p id="settingsError" class="small" role="alert"></p>
+    <p id="settingsError" class="sub" role="alert"></p>
     <ul id="subjectList"></ul>
-    <p class="small">목록에서 삭제해도 이미 적은 기록은 남아요.</p>
-    <div class="row">
-      <button type="button" id="defaults" class="link">기본 목록</button>
-      <span class="grow"></span>
+    <p class="sub">목록에서 삭제해도 이미 적은 기록은 남아요.</p>
+    <div class="actions settings">
       <button type="button" id="closeSettings">취소</button>
       <button type="button" id="saveSettings" class="primary">저장</button>
     </div>
-  </dialog>
-  <div id="msg" role="status"></div>
+  </section>
 </main>
+
+<nav id="tabs" aria-label="화면 이동" hidden>
+  <button type="button" id="tabRecord">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/></svg>
+    기록하기
+  </button>
+  <button type="button" id="tabBrowse">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+    찾아보기
+  </button>
+</nav>
+<div id="msg" role="status"></div>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

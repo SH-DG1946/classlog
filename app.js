@@ -5,11 +5,30 @@ const V = "https://www.gstatic.com/firebasejs/13.4.0";
 const $ = (id) => document.getElementById(id);
 const DEFAULT_SUBJECTS = ["국어", "수학", "영어", "한국사", "통합사회", "통합과학", "정보"];
 const CUSTOM = "직접 입력";
-
-let user = null, notes = [], unsubscribe = null;
-let subjects = [...DEFAULT_SUBJECTS], draftList = [];
 const MAX_SUBJECTS = 30;
-let subject = "", step = 0, editing = null, msgTimer = 0, leaving = false;
+const FIELDS = ["content", "question", "exam"];
+// 앞에서 적은 글과 목록에 붙는 문장
+const SAID = ["오늘은 이런 걸 배웠어요", "이 부분이 헷갈렸어요", "시험에는 이게 중요할 것 같아요"];
+const COLORS = {
+  국어: "#9C2B50", 수학: "#2A4BA8", 영어: "#17684A", 한국사: "#85500A",
+  통합사회: "#5F339E", 통합과학: "#0E6270", 정보: "#434B5E",
+};
+// 입력칸에 흐리게 보이는 예시 글 (배운 것, 헷갈린 것, 시험에 중요한 것)
+const EXAMPLES = {
+  국어: ["화자의 정서는 시어와 어조를 보면 알 수 있다.", "화자와 시인이 어떻게 다른지 헷갈렸다.", "선생님이 표현법의 효과를 강조하셨다."],
+  수학: ["이차함수의 최댓값은 꼭짓점과 구간 양 끝값을 비교해서 찾는다.", "꼭짓점이 구간 밖에 있을 때가 헷갈렸다.", "구간이 있는 최대·최소 문제는 꼭 나온다고 하셨다."],
+  영어: ["관계대명사 what은 선행사를 포함한다.", "what과 that을 언제 쓰는지 헷갈렸다.", "what이 들어간 어법 문제가 자주 나온다고 하셨다."],
+  한국사: ["3·1 운동 이후 대한민국 임시 정부가 세워졌다.", "사건이 일어난 순서가 헷갈렸다.", "임시 정부의 활동은 시험에 낸다고 하셨다."],
+  통합사회: ["기후 변화에 대응하려면 개인과 국가의 노력이 모두 필요하다.", "국제 협약마다 무엇이 다른지 헷갈렸다.", "파리 협정의 특징을 정리해 두라고 하셨다."],
+  통합과학: ["산화는 전자를 잃는 것, 환원은 전자를 얻는 것이다.", "어느 물질이 산화되는지 찾기가 헷갈렸다.", "산화·환원 반응식 문제가 중요하다고 하셨다."],
+  정보: ["반복문을 쓰면 같은 코드를 여러 번 적지 않아도 된다.", "for문과 while문을 언제 쓰는지 헷갈렸다.", "반복 횟수를 구하는 문제가 중요하다고 하셨다."],
+};
+const OTHER_EXAMPLES = ["새로 배운 개념과 그 뜻을 한두 줄로 정리했다.", "비슷한 두 개념의 차이가 헷갈렸다.", "선생님이 두 번 강조한 부분이 중요해 보인다."];
+
+let user = null, notes = [], loaded = false, unsubscribe = null;
+let subjects = [...DEFAULT_SUBJECTS], draftList = [], filterSubject = "";
+let subject = "", period = 1, step = 1, editing = null, view = "login", msgTimer = 0, leaving = false;
+let api = null;
 
 function today() {
   const d = new Date();
@@ -20,7 +39,7 @@ function toast(text) {
   span.textContent = text;
   $("msg").replaceChildren(span);
   clearTimeout(msgTimer);
-  msgTimer = setTimeout(() => $("msg").replaceChildren(), 3000);
+  msgTimer = setTimeout(() => $("msg").replaceChildren(), 2600);
 }
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -28,50 +47,138 @@ function el(tag, className, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
-function show(view) {
-  for (const id of ["loading", "login", "app"]) $(id).hidden = id !== view;
-  $("logout").hidden = view !== "app";
+function button(text, className, action) {
+  const b = el("button", className, text);
+  b.type = "button";
+  b.onclick = action;
+  return b;
+}
+const colorOf = (name) => {
+  if (COLORS[name]) return COLORS[name];
+  const list = Object.values(COLORS);
+  return list[[...name].reduce((sum, ch) => sum + ch.codePointAt(0), 0) % list.length];
+};
+function loading(text) {
+  $("loading").hidden = !text;
+  if (text) $("loadingText").textContent = text;
+}
+
+// ---------- 화면 전환 ----------
+const wide = matchMedia("(min-width: 900px)");
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let running = null, named = null, pending = false;
+// dir: "forward"는 새 화면이 오른쪽에서 들어오고, "back"은 지금 화면이 오른쪽으로 나갑니다.
+function transition(dir, update, target = $("screens")) {
+  if (!document.startViewTransition || document.hidden || calm.matches) return update();
+  if (named) named.style.viewTransitionName = "";
+  named = target;
+  target.style.viewTransitionName = "screen";
+  document.documentElement.dataset.dir = dir;
+  pending = true;
+  const t = document.startViewTransition(() => { pending = false; update(); });
+  running = t;
+  t.ready.catch(() => {});
+  t.finished.finally(() => {
+    if (running !== t) return;
+    named.style.viewTransitionName = "";
+    named = null;
+    delete document.documentElement.dataset.dir;
+  });
+}
+function setView(name) {
+  view = name;
+  for (const id of ["login", "record", "browse", "settingsScreen"]) $(id).hidden = id !== name;
+  $("top").hidden = name === "login";
+  // 설정과 수정 화면은 한 단계 들어간 화면이라 아래 탭을 감춥니다.
+  const pushed = name === "login" || name === "settingsScreen" || (name === "record" && !!editing);
+  $("tabs").hidden = pushed;
+  document.body.classList.toggle("pushed", pushed);
+  $("tabRecord").toggleAttribute("aria-current", false);
+  $("tabBrowse").toggleAttribute("aria-current", false);
+  $(name === "browse" ? "tabBrowse" : "tabRecord").setAttribute("aria-current", "page");
+}
+function go(name, dir, before) {
+  transition(dir, () => { before?.(); setView(name); window.scrollTo(0, 0); });
 }
 
 // ---------- 질문 흐름 ----------
 function chosenSubject() {
   return subject === CUSTOM ? $("custom").value.trim() : subject;
 }
-function renderSubjects() {
-  $("subjects").replaceChildren(...[...subjects, CUSTOM].map((name) => {
-    const b = el("button", "", name);
-    b.type = "button";
-    b.setAttribute("aria-pressed", String(name === subject));
-    b.onclick = () => {
-      subject = name;
-      $("custom").hidden = name !== CUSTOM;
-      renderSubjects();
-      saveDraft();
-      if (name === CUSTOM) $("custom").focus();
-      else if (!editing) goTo(1);
-    };
+function setExamples() {
+  const examples = EXAMPLES[chosenSubject()] || OTHER_EXAMPLES;
+  FIELDS.forEach((id, i) => ($(id).placeholder = `예) ${examples[i]}`));
+}
+function renderPeriods() {
+  $("periods").replaceChildren(...[1, 2, 3, 4, 5, 6, 7, 8, 0].map((n) => {
+    const b = button(n ? `${n}교시` : "기타", "", () => { period = n; renderPeriods(); renderHistory(); saveDraft(); });
+    b.setAttribute("aria-pressed", String(n === period));
     return b;
   }));
 }
-function goTo(n, focus = true) {
-  step = n;
+function renderSubjects() {
+  $("subjects").replaceChildren(...[...subjects, CUSTOM].map((name) => {
+    const b = button(name, "", () => {
+      subject = name;
+      $("custom").hidden = name !== CUSTOM;
+      renderSubjects();
+      renderHistory();
+      saveDraft();
+      if (name === CUSTOM) $("custom").focus();
+    });
+    if (name !== CUSTOM) b.style.setProperty("--c", colorOf(name));
+    b.setAttribute("aria-pressed", String(name === subject));
+    return b;
+  }));
+  setExamples();
+}
+function renderHistory() {
+  if (editing || step === 1) return $("history").replaceChildren();
+  const [, month, day] = ($("date").value || today()).split("-").map(Number);
+  const meta = el("div", "meta");
+  const change = button("수정", "link", () => goTo(1, "back"));
+  change.setAttribute("aria-label", "교시와 과목 수정");
+  meta.append(el("span", "", `${month}월 ${day}일 · ${period ? `${period}교시` : "기타"} · ${chosenSubject()}`), change);
+  const past = FIELDS.slice(0, step - 1).map((id, i) => {
+    const box = el("div", "past");
+    const text = el("div");
+    text.append(el("small", "", SAID[i]), el("p", "", $(id).value.trim() || "(적지 않았어요)"));
+    const fix = button("수정", "link", () => goTo(i + 1, "back"));
+    fix.setAttribute("aria-label", `'${SAID[i]}' 수정`);
+    box.append(text, fix);
+    return box;
+  });
+  $("history").replaceChildren(meta, ...past);
+}
+function renderStep() {
+  $("form").dataset.step = editing ? "edit" : String(step);
   // 수정할 때는 모든 질문을 한 화면에 보여 줍니다.
-  document.querySelectorAll(".step").forEach((s) => (s.hidden = !editing && Number(s.dataset.step) !== n));
-  $("progress").textContent = editing ? "기록 수정 중" : `질문 ${n + 1} / 4`;
-  $("back").hidden = !!editing || n === 0;
+  document.querySelectorAll(".step").forEach((s) => (s.hidden = !editing && Number(s.dataset.step) !== step));
+  document.querySelectorAll(".progress i").forEach((dot, i) => dot.classList.toggle("on", !!editing || i < step));
+  $("progress").textContent = editing ? "기록 수정 중" : `${step} / 3`;
+  $("back").hidden = !!editing || step === 1;
   $("cancel").hidden = !editing;
-  $("next").textContent = editing ? "수정 저장" : n === 3 ? "저장" : "다음";
-  if (focus && !editing) {
-    if (n === 1) $("content").focus();
-    if (n === 2) $("question").focus();
-  }
+  $("next").textContent = editing ? "수정 저장" : step === 3 ? "저장하기" : "다음";
+  $("recordAd").hidden = !!editing || step !== 3 || !$("recordAd").childElementCount;
+  renderHistory();
+}
+function goTo(n, dir) {
+  step = n;
+  if (!dir) return renderStep();
+  // 넓은 화면에서는 교시·과목 칸은 그대로 두고 질문 칸만 넘깁니다.
+  transition(dir, () => {
+    renderStep();
+    if (wide.matches) $(FIELDS[step - 1]).focus({ preventScroll: true });
+    else window.scrollTo(0, 0);
+  }, wide.matches ? $("pane") : $("screens"));
 }
 function suggestPeriod() {
   const used = notes.filter((n) => n.date === today()).map((n) => n.period).filter((p) => p > 0);
-  $("period").value = String(used.length ? Math.min(Math.max(...used) + 1, 8) : 1);
+  period = used.length ? Math.min(Math.max(...used) + 1, 8) : 1;
+  renderPeriods();
 }
 function isBlank() {
-  return !editing && !subject && !$("content").value && !$("question").value;
+  return !editing && !subject && FIELDS.every((id) => !$(id).value);
 }
 
 // 고른 과목이 목록에 없으면 직접 입력 칸으로 옮깁니다.
@@ -84,25 +191,24 @@ function keepSubject() {
   }
   $("custom").hidden = subject !== CUSTOM;
   renderSubjects();
+  renderHistory();
 }
 
-// ---------- 과목 설정 창 ----------
+// ---------- 과목 설정 ----------
 function renderSettings() {
   $("subjectList").replaceChildren(...draftList.map((name, i) => {
     const li = el("li");
     li.append(el("span", "", name));
-    const button = (text, label, action, disabled) => {
-      const b = el("button", "link", text);
-      b.type = "button";
+    const add = (text, label, action, disabled) => {
+      const b = button(text, "", () => { action(); renderSettings(); });
       b.disabled = disabled;
       b.setAttribute("aria-label", `${name} ${label}`);
-      b.onclick = () => { action(); renderSettings(); };
       li.append(b);
     };
     const swap = (j) => ([draftList[i], draftList[j]] = [draftList[j], draftList[i]]);
-    button("▲", "위로", () => swap(i - 1), i === 0);
-    button("▼", "아래로", () => swap(i + 1), i === draftList.length - 1);
-    button("삭제", "삭제", () => draftList.splice(i, 1), false);
+    add("▲", "위로", () => swap(i - 1), i === 0);
+    add("▼", "아래로", () => swap(i + 1), i === draftList.length - 1);
+    add("삭제", "삭제", () => draftList.splice(i, 1), false);
     return li;
   }));
 }
@@ -127,27 +233,27 @@ function saveDraft() {
   try {
     if (isBlank()) return localStorage.removeItem(draftKey());
     localStorage.setItem(draftKey(), JSON.stringify({
-      date: $("date").value, period: $("period").value, subject, custom: $("custom").value,
-      content: $("content").value, question: $("question").value, important: $("important").checked, step,
+      date: $("date").value, period, subject, custom: $("custom").value,
+      content: $("content").value, question: $("question").value, exam: $("exam").value, step,
     }));
   } catch {}
 }
 function fill(v) {
   $("date").value = v.date;
-  $("period").value = String(v.period);
+  period = Number(v.period);
   subject = v.subject;
   $("custom").value = v.custom || "";
   $("custom").hidden = subject !== CUSTOM;
-  $("content").value = v.content;
-  $("question").value = v.question;
-  $("important").checked = v.important;
+  for (const id of FIELDS) $(id).value = v[id] || "";
+  renderPeriods();
+  renderSubjects();
 }
 function resetForm() {
   editing = null;
-  fill({ date: today(), period: 1, subject: "", content: "", question: "", important: false });
+  step = 1;
+  fill({ date: today(), period: 1, subject: "" });
   suggestPeriod();
-  renderSubjects();
-  goTo(0, false);
+  renderStep();
 }
 function restoreDraft() {
   resetForm();
@@ -156,110 +262,149 @@ function restoreDraft() {
     if (!d) return;
     fill(d);
     keepSubject();
-    goTo(d.step || 0, false);
+    goTo(d.content ? Math.min(Math.max(Number(d.step) || 1, 1), 3) : 1);
   } catch {}
+}
+function startEdit(note) {
+  saveDraft();
+  go("record", "forward", () => {
+    editing = note;
+    step = 1;
+    const known = subjects.includes(note.subject);
+    fill({ ...note, subject: known ? note.subject : CUSTOM, custom: known ? "" : note.subject });
+    renderStep();
+  });
+}
+function endEdit() {
+  go("browse", "back", restoreDraft);
 }
 
 // ---------- 광고 ----------
-// 기록 목록 안에 한 번만 보여 줍니다. 질문·로그인·설정 화면에는 넣지 않습니다.
-const AD_AFTER = 3;
-let adBox = null;
-function getAd() {
-  if (!adsConfig.client || !adsConfig.slot) return null;
-  if (adBox) return adBox;
-  adBox = el("aside", "card ad");
-  adBox.setAttribute("aria-label", "광고");
-  const ins = el("ins", "adsbygoogle");
-  ins.style.display = "block";
-  Object.assign(ins.dataset, { adClient: adsConfig.client, adSlot: adsConfig.slot, adFormat: "auto", fullWidthResponsive: "true" });
-  adBox.append(el("p", "small", "광고"), ins);
-  const script = document.createElement("script");
-  script.async = true;
-  script.crossOrigin = "anonymous";
-  script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsConfig.client)}`;
-  script.onerror = () => adBox.remove();
-  document.head.append(script);
-  return adBox;
+// ads-config.js에 값이 있을 때만 만듭니다. 광고는 화면에 가까워졌을 때 불러오고, 만든 상자는 옮기지 않습니다.
+const AD_EVERY = 3;
+let browseAds = [], adScript = null, adsBroken = false;
+const adsOn = (slot) => !adsBroken && !!adsConfig.client && !!slot;
+function loadAdScript() {
+  if (adScript || !adsConfig.client) return;
+  adScript = document.createElement("script");
+  adScript.async = true;
+  adScript.crossOrigin = "anonymous";
+  adScript.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsConfig.client)}`;
+  adScript.onerror = () => {
+    adsBroken = true;
+    document.querySelectorAll(".ad").forEach((a) => a.remove());
+    $("recordAd").hidden = true;
+  };
+  document.head.append(adScript);
 }
-// 검색할 때마다 광고를 새로 부르지 않도록, 한 번 만든 상자는 목록을 다시 그려도 그대로 둡니다.
-function drawList(items, withAd) {
-  const list = $("list");
-  const ad = withAd ? getAd() : adBox;
-  if (!ad) return list.replaceChildren(...items);
-  if (ad.parentNode !== list) list.replaceChildren(ad);
-  for (const child of [...list.children]) if (child !== ad) child.remove();
-  // 광고 상자는 옮기지 않고(옮기면 광고가 다시 로드됨) 앞뒤에 기록을 끼워 넣습니다.
-  ad.before(...items.slice(0, AD_AFTER + 1));
-  ad.after(...items.slice(AD_AFTER + 1));
-  ad.hidden = !withAd;
-  if (withAd && !ad.dataset.loaded) {
-    ad.dataset.loaded = "1";
-    (window.adsbygoogle = window.adsbygoogle || []).push({});
+const adWatch = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting || !target.offsetWidth) continue;
+    adWatch.unobserve(target);
+    const ins = el("ins", "adsbygoogle");
+    ins.style.display = "block";
+    Object.assign(ins.dataset, { adClient: adsConfig.client, adSlot: target.dataset.slot, adFormat: "auto", fullWidthResponsive: "true" });
+    target.append(ins);
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch {}
   }
+}, { rootMargin: "100px" });
+function makeAd(slot) {
+  const box = el("aside", "ad");
+  box.setAttribute("aria-label", "광고");
+  box.dataset.slot = slot;
+  box.append(el("p", "", "광고"));
+  return box;
+}
+function setupAds() {
+  browseAds = [];
+  $("recordAd").replaceChildren();
+  loadAdScript();
+  if (adsOn(adsConfig.recordSlot)) {
+    const box = makeAd(adsConfig.recordSlot);
+    $("recordAd").append(box);
+    adWatch.observe(box);
+  }
+}
+// parts[i] 뒤에 i번째 광고가 들어갑니다. 기록이 많아질수록 광고도 늘어납니다.
+function drawList(parts, count) {
+  const list = $("list");
+  for (const child of [...list.children]) if (!browseAds.includes(child)) child.remove();
+  while (browseAds.length < count) browseAds.push(makeAd(adsConfig.slot));
+  browseAds.forEach((ad, i) => {
+    if (i < count && ad.parentNode !== list) { list.append(ad); adWatch.observe(ad); }
+    ad.hidden = i >= count;
+  });
+  for (let i = 0; i < count; i++) browseAds[i].before(...parts[i]);
+  list.append(...parts.slice(count).flat());
 }
 
 // ---------- 찾아보기 ----------
 function renderFilterSubjects() {
-  const current = $("filterSubject").value;
   const names = [...new Set(notes.map((n) => n.subject))].sort((a, b) => a.localeCompare(b, "ko"));
-  if (current && !names.includes(current)) names.push(current);
-  $("filterSubject").replaceChildren(new Option("모든 과목", ""), ...names.map((n) => new Option(n, n)));
-  $("filterSubject").value = current;
+  if (filterSubject && !names.includes(filterSubject)) names.push(filterSubject);
+  $("filterSubject").replaceChildren(...["", ...names].map((name) => {
+    const b = button(name || "전체", "", () => { filterSubject = name; renderFilterSubjects(); renderList(); });
+    b.setAttribute("aria-pressed", String(name === filterSubject));
+    return b;
+  }));
 }
-function renderList(api) {
+function renderCard(n) {
+  const card = el("article", "card");
+  const head = el("div", "cardhead");
+  const tag = el("span", "tag", n.subject);
+  tag.style.setProperty("--c", colorOf(n.subject));
+  const edit = button("수정", "link", () => startEdit(n));
+  const del = button("삭제", "link", () => {
+    if (!confirm("이 기록을 삭제할까요? 되돌릴 수 없어요.")) return;
+    api.remove(n.id).catch(() => toast("삭제하지 못했어요."));
+  });
+  head.append(tag, el("span", "when", `${n.period ? `${n.period}교시` : "기타"}${n.important ? " · ★" : ""}`), edit, del);
+  card.append(head, el("p", "body", n.content));
+  for (const [key, kind, i] of [["question", "q", 1], ["exam", "exam", 2]]) {
+    if (!n[key]) continue;
+    const box = el("div", `note ${kind}`);
+    box.append(el("b", "", SAID[i]), document.createTextNode(n[key]));
+    card.append(box);
+  }
+  return card;
+}
+function renderList() {
+  if (!loaded) {
+    const wait = el("div", "wait");
+    wait.append(el("div", "spinner"), el("span", "", "기록을 불러오는 중…"));
+    $("status").textContent = "";
+    return drawList([[wait]], 0);
+  }
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
   const found = notes.filter((n) => {
-    const text = `${n.subject} ${n.content} ${n.question}`.toLowerCase();
+    const text = `${n.subject} ${n.content} ${n.question} ${n.exam || ""}`.toLowerCase();
     return words.every((w) => text.includes(w))
-      && (!$("filterSubject").value || n.subject === $("filterSubject").value)
+      && (!filterSubject || n.subject === filterSubject)
       && (!$("filterDate").value || n.date === $("filterDate").value)
-      && (!$("onlyImportant").checked || n.important)
+      && (!$("onlyImportant").checked || n.important || n.exam)
       && (!$("onlyQuestion").checked || n.question);
   }).sort((a, b) => b.date.localeCompare(a.date) || b.period - a.period || b.createdAt - a.createdAt);
 
-  const out = [];
+  const parts = [[]];
   let day = "";
-  for (const n of found) {
+  found.forEach((n, i) => {
     if (n.date !== day) {
       day = n.date;
       const label = new Date(`${day}T00:00:00`).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
-      out.push(el("p", "day", label));
+      parts.at(-1).push(el("p", "day", label));
     }
-    const card = el("article", "card");
-    const head = el("div", "row");
-    head.append(el("span", "tag", n.subject), el("span", "small grow", `${n.period ? `${n.period}교시` : "기타"}${n.important ? " · ★ 중요" : ""}`));
-    const edit = el("button", "link", "수정");
-    edit.onclick = () => {
-      saveDraft();
-      editing = n.id;
-      const known = subjects.includes(n.subject);
-      fill({ ...n, subject: known ? n.subject : CUSTOM, custom: known ? "" : n.subject });
-      renderSubjects();
-      goTo(0, false);
-      $("form").scrollIntoView({ behavior: "smooth" });
-    };
-    const del = el("button", "link", "삭제");
-    del.onclick = () => {
-      if (!confirm("이 기록을 삭제할까요? 되돌릴 수 없어요.")) return;
-      if (editing === n.id) restoreDraft();
-      api.remove(n.id).catch(() => toast("삭제하지 못했어요."));
-    };
-    head.append(edit, del);
-    card.append(head, el("p", "body", n.content));
-    if (n.question) card.append(el("p", "body q", `헷갈린 것: ${n.question}`));
-    out.push(card);
-  }
-  if (!found.length) out.push(el("p", "day", notes.length ? "조건에 맞는 기록이 없어요." : "아직 기록이 없어요. 첫 질문에 답해 보세요."));
-  // 기록이 3개 이상일 때만 광고를 보여 줍니다. out에는 날짜 제목도 포함됩니다.
-  drawList(out, found.length >= AD_AFTER);
-  $("status").dataset.count = `${found.length}개 / 전체 ${notes.length}개`;
-  $("status").textContent = $("status").dataset.count;
+    parts.at(-1).push(renderCard(n));
+    if ((i + 1) % AD_EVERY === 0) parts.push([]);
+  });
+  if (!found.length) parts[0].push(el("p", "empty", notes.length ? "조건에 맞는 기록이 없어요." : "아직 기록이 없어요. 첫 기록을 남겨 보세요."));
+  drawList(parts, adsOn(adsConfig.slot) ? parts.length - 1 : 0);
+  $("status").textContent = `${found.length}개 / 전체 ${notes.length}개`;
 }
 
 // ---------- 시작 ----------
 async function start() {
   if (Object.values(firebaseConfig).some((v) => v.startsWith("여기에"))) {
-    $("loading").textContent = "firebase-config.js에 Firebase 설정값을 먼저 넣어 주세요. (README.md 참고)";
+    loading("firebase-config.js에 Firebase 설정값을 먼저 넣어 주세요. (README.md 참고)");
     return;
   }
   const [appMod, authMod, db_] = await Promise.all([
@@ -273,29 +418,40 @@ async function start() {
   });
   const col = () => db_.collection(db, "users", user.uid, "notes");
   const settingsRef = () => db_.doc(db, "users", user.uid, "settings", "subjects");
-  const api = {
+  api = {
     add: (data) => db_.addDoc(col(), data),
     update: (id, data) => db_.updateDoc(db_.doc(col(), id), data),
     remove: (id) => db_.deleteDoc(db_.doc(col(), id)),
     saveSubjects: (list) => db_.setDoc(settingsRef(), { list }),
   };
 
+  const googleLabel = (busy) => {
+    const parts = [el("span", "", busy ? "로그인 창을 확인해 주세요" : "Google 계정으로 로그인")];
+    if (busy) parts.unshift(el("i", "spinner"));
+    $("google").replaceChildren(...parts);
+  };
+  let attempt = 0;
   $("google").onclick = async () => {
+    const mine = ++attempt;
     $("loginError").textContent = "";
+    googleLabel(true);
     try {
       await authMod.signInWithPopup(auth, new authMod.GoogleAuthProvider());
     } catch (e) {
+      if (mine !== attempt) return;
       $("loginError").textContent = `로그인하지 못했어요 (${e.code || e.message}). 팝업 차단을 확인해 주세요. 학교 계정은 관리자 설정으로 막힐 수 있어요.`;
     }
+    if (mine === attempt) googleLabel(false);
   };
 
   $("logout").onclick = async () => {
     if (!confirm("로그아웃하면 이 기기의 임시 저장 내용이 지워져요. 로그아웃할까요?")) return;
+    loading("로그아웃하는 중…");
     const synced = await Promise.race([
       db_.waitForPendingWrites(db).then(() => true),
       new Promise((r) => setTimeout(() => r(false), 4000)),
     ]);
-    if (!synced && !confirm("아직 서버에 올라가지 않은 기록이 있어요. 지금 로그아웃하면 사라질 수 있어요. 계속할까요?")) return;
+    if (!synced && !confirm("아직 서버에 올라가지 않은 기록이 있어요. 지금 로그아웃하면 사라질 수 있어요. 계속할까요?")) return loading("");
     leaving = true;
     try { localStorage.removeItem(draftKey()); } catch {}
     unsubscribe?.();
@@ -307,40 +463,50 @@ async function start() {
 
   $("form").onsubmit = (e) => {
     e.preventDefault();
+    if (pending) return;
     const name = chosenSubject();
     const content = $("content").value.trim();
-    if ((editing || step === 0) && !name) { goTo(0); return toast("과목을 골라 주세요."); }
-    if ((editing || step === 1) && !content) { goTo(1); return toast("배운 내용을 적어 주세요."); }
-    if (!editing && step < 3) { goTo(step + 1); return saveDraft(); }
-    if (!name) { goTo(0); return toast("과목을 골라 주세요."); }
-    if (!content) { goTo(1); return toast("배운 내용을 적어 주세요."); }
+    const missing = !name ? "과목을 골라 주세요." : !content ? "배운 내용을 적어 주세요." : "";
+    if (missing) {
+      if (!editing && step !== 1) goTo(1, "back");
+      return toast(missing);
+    }
+    if (!editing && step < 3) { goTo(step + 1, "forward"); return saveDraft(); }
 
+    const exam = $("exam").value.trim();
+    const old = editing;
     const data = {
-      date: $("date").value || today(), period: Number($("period").value), subject: name,
-      content, question: $("question").value.trim(), important: $("important").checked,
+      date: $("date").value || today(), period, subject: name,
+      content, question: $("question").value.trim(),
+      // 예전 방식으로 '중요'만 체크한 기록은 표시를 그대로 둡니다.
+      important: !!exam || !!(old && old.important && !old.exam),
     };
-    const id = editing;
+    if (exam || (old && "exam" in old)) data.exam = exam;
     const backup = { ...data, subject: CUSTOM, custom: name };
     // 오프라인에서는 서버 응답이 늦게 오므로 기다리지 않습니다.
-    const job = id ? api.update(id, data) : api.add({ ...data, createdAt: Date.now() });
+    const job = old ? api.update(old.id, data) : api.add({ ...data, createdAt: Date.now() });
     job.catch(() => {
-      if (!id) { fill(backup); renderSubjects(); goTo(1, false); saveDraft(); }
+      if (!old) { fill(backup); goTo(1); setView("record"); saveDraft(); }
       alert(`저장하지 못했어요. Firestore 보안 규칙을 확인해 주세요.\n\n${data.content}`);
     });
-    try { if (!id) localStorage.removeItem(draftKey()); } catch {}
-    if (id) restoreDraft(); else resetForm();
+    if (old) endEdit();
+    else {
+      try { localStorage.removeItem(draftKey()); } catch {}
+      transition("back", () => { resetForm(); window.scrollTo(0, 0); }, wide.matches ? $("pane") : $("screens"));
+    }
     toast(navigator.onLine ? "저장했어요!" : "저장했어요. 인터넷이 연결되면 올라가요.");
   };
 
   $("openSettings").onclick = () => {
-    draftList = [...subjects];
-    $("newSubject").value = $("settingsError").textContent = "";
-    renderSettings();
-    $("settings").showModal();
+    go("settingsScreen", "forward", () => {
+      draftList = [...subjects];
+      $("newSubject").value = $("settingsError").textContent = "";
+      renderSettings();
+    });
   };
   $("addForm").onsubmit = (e) => { e.preventDefault(); addSubject(); };
   $("defaults").onclick = () => { draftList = [...DEFAULT_SUBJECTS]; renderSettings(); };
-  $("closeSettings").onclick = () => $("settings").close();
+  $("closeSettings").onclick = () => go("record", "back");
   $("saveSettings").onclick = () => {
     // 입력만 하고 '추가'를 누르지 않은 이름도 함께 저장합니다.
     if ($("newSubject").value.trim() && !addSubject()) return;
@@ -348,7 +514,7 @@ async function start() {
     subjects = [...draftList];
     keepSubject();
     saveDraft();
-    $("settings").close();
+    go("record", "back");
     api.saveSubjects(subjects).then(() => {}, () => {
       subjects = before;
       keepSubject();
@@ -357,23 +523,29 @@ async function start() {
     toast("과목 목록을 바꿨어요.");
   };
 
-  $("back").onclick = () => { goTo(step - 1); saveDraft(); };
-  $("cancel").onclick = restoreDraft;
-  $("form").addEventListener("input", saveDraft);
+  $("tabRecord").onclick = () => { if (view !== "record") go("record", "back"); };
+  $("tabBrowse").onclick = () => { if (view !== "browse") go("browse", "forward"); };
+  $("back").onclick = () => { goTo(step - 1, "back"); saveDraft(); };
+  $("cancel").onclick = endEdit;
+  $("form").addEventListener("input", (e) => {
+    if (e.target.id === "custom") setExamples();
+    if (e.target.id === "custom" || e.target.id === "date") renderHistory();
+    saveDraft();
+  });
   $("form").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
       e.preventDefault();
       $("form").requestSubmit();
     }
   });
-  for (const id of ["search", "filterSubject", "filterDate", "onlyImportant", "onlyQuestion"]) {
-    $(id).addEventListener("input", () => renderList(api));
+  for (const id of ["search", "filterDate", "onlyImportant", "onlyQuestion"]) {
+    $(id).addEventListener("input", renderList);
   }
-  $("reset").onclick = () => {
-    $("search").value = $("filterSubject").value = $("filterDate").value = "";
+  const clearFilters = () => {
+    filterSubject = $("search").value = $("filterDate").value = "";
     $("onlyImportant").checked = $("onlyQuestion").checked = false;
-    renderList(api);
   };
+  $("reset").onclick = () => { clearFilters(); renderFilterSubjects(); renderList(); };
   // 다음 날 다시 열면 빈 질문의 날짜를 오늘로 바꿉니다.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && user && isBlank() && $("date").value !== today()) resetForm();
@@ -382,26 +554,36 @@ async function start() {
   authMod.onAuthStateChanged(auth, (u) => {
     if (leaving) return;
     unsubscribe?.();
+    const fromLogin = !$("login").hidden;
     user = u;
     notes = [];
+    loaded = false;
+    editing = null;
+    clearFilters();
     $("list").replaceChildren();
-    adBox = null;
     subjects = [...DEFAULT_SUBJECTS];
     $("openSettings").disabled = true;
-    if ($("settings").open) $("settings").close();
-    if (!u) return show("login");
-    show("app");
+    loading("");
+    if (!u) return setView("login");
+    setupAds();
     restoreDraft();
-    renderList(api);
+    renderFilterSubjects();
+    renderList();
+    if (fromLogin) go("record", "forward"); else setView("record");
     let first = true;
     const stopNotes = db_.onSnapshot(col(), { includeMetadataChanges: true }, (snap) => {
       notes = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      // 캐시가 비어 있으면 서버 답이 올 때까지 불러오는 중으로 둡니다.
+      loaded = !(!notes.length && snap.metadata.fromCache && navigator.onLine);
       if (first && notes.length) { first = false; if (isBlank()) suggestPeriod(); }
-      renderSubjects();
       renderFilterSubjects();
-      renderList(api);
+      renderList();
       if (snap.metadata.hasPendingWrites) $("status").textContent += " · 서버에 올리는 중";
-    }, () => toast("기록을 불러오지 못했어요. 보안 규칙을 확인해 주세요."));
+    }, () => {
+      loaded = true;
+      renderList();
+      toast("기록을 불러오지 못했어요. 보안 규칙을 확인해 주세요.");
+    });
     const stopSettings = db_.onSnapshot(settingsRef(), { includeMetadataChanges: true }, (snap) => {
       // 서버 목록을 확인하기 전에는 기본값으로 덮어쓰지 않도록 설정을 잠급니다.
       if (!snap.exists() && snap.metadata.fromCache) return;
@@ -413,4 +595,7 @@ async function start() {
   });
 }
 
-start().catch(() => { $("loading").textContent = "불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요."; });
+start().catch(() => {
+  loading("불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.");
+  document.querySelector("#loading .spinner").hidden = true;
+});
