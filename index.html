@@ -25,7 +25,7 @@
   *{box-sizing:border-box}
   [hidden]{display:none!important}
   html{background:var(--bg);scrollbar-gutter:stable}
-  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 'Noto Sans KR',system-ui,sans-serif;word-break:keep-all;-webkit-tap-highlight-color:transparent}
+  body{margin:0;overflow-x:clip;background:var(--bg);color:var(--text);font:16px/1.55 'Noto Sans KR',system-ui,sans-serif;word-break:keep-all;-webkit-tap-highlight-color:transparent}
   h1,h2{font-family:var(--title);font-weight:400;margin:0}
   button,input,textarea{font:inherit;color:inherit}
   button{cursor:pointer;border:0;border-radius:999px;background:var(--card);min-height:44px;padding:0 18px;transition:transform .12s ease,background-color .15s ease}
@@ -41,7 +41,7 @@
   .sub{color:var(--sub);font-size:.85rem;margin:0}
 
   /* ---------- 위 제목줄과 탭 ---------- */
-  #top{display:flex;align-items:center;gap:10px;height:var(--top);max-width:1120px;margin:0 auto;padding:0 20px;background:var(--bg)}
+  #top{position:relative;z-index:5;display:flex;align-items:center;gap:10px;height:var(--top);max-width:1120px;margin:0 auto;padding:0 20px;background:var(--bg)}
   #top img{width:38px;height:38px;flex:none}
   #top h1{font-size:1.4rem;margin-right:auto;white-space:nowrap}
   #logout{color:var(--sub);font-size:.82rem;padding:0 14px}
@@ -116,10 +116,12 @@
   #filterSubject button{flex:none;font-size:.88rem;color:var(--sub)}
   #filterSubject button[aria-pressed=true]{background:var(--text);color:var(--bg);font-weight:700}
   .filterrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-  .filterrow input[type=date]{flex:1 1 0;min-width:130px;width:auto;padding:8px 8px;border-color:transparent;border-radius:999px;font-size:.85rem}
-  .toggle{position:relative;display:inline-flex}
+  .filterrow input[type=date]{width:100%;padding:8px 16px;border-color:transparent;border-radius:999px;font-size:.85rem}
+  .only{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+  .only b{flex-basis:100%;padding-left:4px;font-size:.85rem;color:var(--sub)}
+  .toggle{position:relative;display:inline-flex;flex:1}
   .toggle input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-  .toggle span{display:flex;align-items:center;min-height:44px;padding:0 8px;white-space:nowrap;border-radius:999px;background:var(--card);border:2px solid transparent;font-size:.85rem}
+  .toggle span{display:flex;flex:1;align-items:center;justify-content:center;text-align:center;min-height:44px;padding:4px 10px;border-radius:999px;background:var(--card);border:2px solid transparent;font-size:.85rem}
   .toggle input:checked+span{background:var(--warnbg);color:var(--warntext);border-color:var(--warnline);font-weight:700}
   .toggle input:focus-visible+span{outline:3px solid var(--main);outline-offset:2px}
   #status{margin:10px 4px 0}
@@ -158,6 +160,9 @@
   #subjectList span{flex:1;overflow-wrap:anywhere}
   #subjectList button{min-width:44px;padding:0 6px;background:none;color:var(--sub);font-size:.85rem}
   #subjectList li button:last-child{color:var(--danger)}
+  .motion{display:flex;gap:12px;align-items:center;margin-top:14px;padding:14px 18px;border-radius:20px;background:var(--card);cursor:pointer}
+  .motion input{width:22px;height:22px;min-height:0;flex:none;margin:0;accent-color:var(--main)}
+  .motion small{display:block;color:var(--sub);font-size:.8rem}
   .actions.settings button{flex:1}
   .actions.settings .primary{flex:2}
 
@@ -189,9 +194,6 @@
     #browse[hidden]{display:none}
     .filters{position:sticky;top:16px}
     #filterSubject{flex-wrap:wrap;overflow:visible}
-    .filterrow input[type=date]{flex-basis:100%}
-    .toggle{flex:1}
-    .toggle span{flex:1;justify-content:center}
     .day:first-child{margin-top:0}
     .card{flex:1 1 320px}
     #settingsScreen{max-width:640px}
@@ -200,22 +202,8 @@
     #form[data-step="2"] #setup,#form[data-step="3"] #setup{display:none}
   }
 
-  /* ---------- 화면 전환: 들어가면 오른쪽에서, 뒤로 가면 오른쪽으로 ---------- */
-  #top{view-transition-name:top}
-  #tabs{view-transition-name:tabs}
-  ::view-transition-group(top),::view-transition-group(tabs){z-index:10}
-  ::view-transition-old(root),::view-transition-new(root){animation:none}
-  ::view-transition-old(root){display:none}
-  ::view-transition-group(screen){animation:none;overflow:clip}
-  ::view-transition-old(screen),::view-transition-new(screen){mix-blend-mode:normal;animation:.36s cubic-bezier(.32,.72,0,1) both;background:var(--bg)}
-  :root[data-dir=forward]::view-transition-old(screen){animation-name:to-left;z-index:1}
-  :root[data-dir=forward]::view-transition-new(screen){animation-name:from-right;z-index:2;box-shadow:-12px 0 30px rgba(20,16,60,.14)}
-  :root[data-dir=back]::view-transition-old(screen){animation-name:to-right;z-index:2;box-shadow:-12px 0 30px rgba(20,16,60,.14)}
-  :root[data-dir=back]::view-transition-new(screen){animation-name:from-left;z-index:1}
-  @keyframes from-right{from{transform:translateX(100%)}}
-  @keyframes to-left{to{transform:translateX(-28%);opacity:.4}}
-  @keyframes to-right{to{transform:translateX(100%)}}
-  @keyframes from-left{from{transform:translateX(-28%);opacity:.4}}
+  /* ---------- 화면 전환 (움직임은 app.js) ---------- */
+  .ghost{position:fixed;bottom:0;overflow:hidden;pointer-events:none}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}#msg span{animation:none}}
 </style>
 </head>
@@ -304,8 +292,11 @@
       <div id="filterSubject" role="group" aria-label="과목 거르기"></div>
       <div class="filterrow">
         <input id="filterDate" type="date" aria-label="날짜 거르기">
-        <label class="toggle"><input id="onlyImportant" type="checkbox"><span>시험 내용</span></label>
-        <label class="toggle"><input id="onlyQuestion" type="checkbox"><span>헷갈린 것</span></label>
+      </div>
+      <div class="only" role="group" aria-labelledby="onlyTitle">
+        <b id="onlyTitle">이런 내용이 적힌 기록만 보기</b>
+        <label class="toggle"><input id="onlyImportant" type="checkbox"><span>시험에 중요한 것</span></label>
+        <label class="toggle"><input id="onlyQuestion" type="checkbox"><span>헷갈렸던 것</span></label>
       </div>
       <p id="status" class="sub" role="status"></p>
     </div>
@@ -324,6 +315,10 @@
     <p id="settingsError" class="sub" role="alert"></p>
     <ul id="subjectList"></ul>
     <p class="sub">목록에서 삭제해도 이미 적은 기록은 남아요.</p>
+    <label id="motionRow" class="motion" hidden>
+      <input id="forceSlide" type="checkbox">
+      <span>화면을 옆으로 미는 효과 켜기<small>이 기기는 '동작 줄이기'가 켜져 있어서, 이걸 끄면 화면이 겹쳐지며 바뀌어요.</small></span>
+    </label>
     <div class="actions settings">
       <button type="button" id="closeSettings">취소</button>
       <button type="button" id="saveSettings" class="primary">저장</button>

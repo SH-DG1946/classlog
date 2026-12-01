@@ -64,26 +64,74 @@ function loading(text) {
 }
 
 // ---------- 화면 전환 ----------
+// 지금 화면의 복사본(ghost)과 새 화면을 함께 움직입니다. 브라우저 종류와 상관없이 동작합니다.
 const wide = matchMedia("(min-width: 900px)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-let running = null, named = null, pending = false;
+const MOTION_KEY = "classlog-motion";
+let forceSlide = false, finishMove = null;
+try { forceSlide = localStorage.getItem(MOTION_KEY) === "slide"; } catch {}
+
+function copyOf(node) {
+  const ghost = node.cloneNode(true);
+  // 광고는 복사하면 한 번 더 불러오게 되므로 같은 높이의 빈 칸만 남깁니다.
+  const heights = [...node.querySelectorAll(".ad")].map((ad) => ad.offsetHeight);
+  ghost.querySelectorAll(".ad").forEach((ad, i) => { ad.replaceChildren(); ad.style.height = `${heights[i]}px`; ad.style.minHeight = "0"; });
+  ghost.querySelectorAll("iframe, script").forEach((n) => n.remove());
+  return ghost;
+}
 // dir: "forward"는 새 화면이 오른쪽에서 들어오고, "back"은 지금 화면이 오른쪽으로 나갑니다.
 function transition(dir, update, target = $("screens")) {
-  if (!document.startViewTransition || document.hidden || calm.matches) return update();
-  if (named) named.style.viewTransitionName = "";
-  named = target;
-  target.style.viewTransitionName = "screen";
-  document.documentElement.dataset.dir = dir;
-  pending = true;
-  const t = document.startViewTransition(() => { pending = false; update(); });
-  running = t;
-  t.ready.catch(() => {});
-  t.finished.finally(() => {
-    if (running !== t) return;
-    named.style.viewTransitionName = "";
-    named = null;
-    delete document.documentElement.dataset.dir;
-  });
+  finishMove?.();
+  if (!target.animate || document.hidden) return update();
+  const from = target.getBoundingClientRect();
+  if (!from.width) return update();
+  const ghost = copyOf(target);
+  update();
+
+  const top = Math.max(from.top, 0);
+  const layer = el("div", "ghost");
+  layer.inert = true;
+  layer.setAttribute("aria-hidden", "true");
+  Object.assign(layer.style, { left: `${from.left}px`, width: `${from.width}px`, top: `${top}px` });
+  Object.assign(ghost.style, { position: "absolute", left: "0", top: `${from.top - top}px`, width: `${from.width}px`, maxWidth: "none", margin: "0" });
+  layer.append(ghost);
+  document.body.append(layer);
+
+  const forward = dir === "forward";
+  const slide = forceSlide || !calm.matches;
+  layer.style.zIndex = forward || !slide ? "1" : "3";
+  // 새 화면이 위에 올 때는 이전 화면이 아래로 비치지 않도록 높이를 맞춥니다.
+  Object.assign(target.style, { position: "relative", zIndex: "2", pointerEvents: "none", minHeight: forward && slide ? `${from.height}px` : "" });
+
+  const rest = { transform: "translateX(0)", clipPath: "inset(0 0 0 -40px)", opacity: 1 };
+  const right = { transform: "translateX(100%)", clipPath: "inset(0 100% 0 -40px)", opacity: 1 };
+  const behind = { transform: "translateX(-28%)", clipPath: "inset(0 0 0 28%)", opacity: 0.35 };
+  const shadow = "-14px 0 32px rgba(20,16,60,.16)";
+  const options = { duration: slide ? 420 : 260, easing: slide ? "cubic-bezier(.32,.72,0,1)" : "ease", fill: "both" };
+  let moves;
+  if (!slide) {
+    // 기기에서 '동작 줄이기'를 켠 경우에는 밀지 않고 부드럽게 겹쳐 바꿉니다.
+    moves = [ghost.animate([{ opacity: 1 }, { opacity: 0 }], options), target.animate([{ opacity: 0 }, { opacity: 1 }], options)];
+  } else if (forward) {
+    moves = [
+      ghost.animate([{ transform: rest.transform, opacity: 1 }, { transform: behind.transform, opacity: behind.opacity }], options),
+      target.animate([{ ...right, boxShadow: shadow }, { ...rest, boxShadow: shadow }], options),
+    ];
+  } else {
+    moves = [
+      ghost.animate([{ transform: rest.transform, boxShadow: shadow }, { transform: right.transform, boxShadow: shadow }], options),
+      target.animate([behind, rest], options),
+    ];
+  }
+  const done = () => {
+    if (finishMove !== done) return;
+    finishMove = null;
+    moves.forEach((m) => m.cancel());
+    layer.remove();
+    Object.assign(target.style, { position: "", zIndex: "", pointerEvents: "", minHeight: "" });
+  };
+  finishMove = done;
+  Promise.all(moves.map((m) => m.finished)).then(done, () => {});
 }
 function setView(name) {
   view = name;
@@ -153,8 +201,8 @@ function renderHistory() {
 function renderStep() {
   $("form").dataset.step = editing ? "edit" : String(step);
   // 수정할 때는 모든 질문을 한 화면에 보여 줍니다.
-  document.querySelectorAll(".step").forEach((s) => (s.hidden = !editing && Number(s.dataset.step) !== step));
-  document.querySelectorAll(".progress i").forEach((dot, i) => dot.classList.toggle("on", !!editing || i < step));
+  $("form").querySelectorAll(".step").forEach((s) => (s.hidden = !editing && Number(s.dataset.step) !== step));
+  $("form").querySelectorAll(".progress i").forEach((dot, i) => dot.classList.toggle("on", !!editing || i < step));
   $("progress").textContent = editing ? "기록 수정 중" : `${step} / 3`;
   $("back").hidden = !!editing || step === 1;
   $("cancel").hidden = !editing;
@@ -358,12 +406,14 @@ function renderCard(n) {
     if (!confirm("이 기록을 삭제할까요? 되돌릴 수 없어요.")) return;
     api.remove(n.id).catch(() => toast("삭제하지 못했어요."));
   });
-  head.append(tag, el("span", "when", `${n.period ? `${n.period}교시` : "기타"}${n.important ? " · ★" : ""}`), edit, del);
+  head.append(tag, el("span", "when", n.period ? `${n.period}교시` : "기타"), edit, del);
   card.append(head, el("p", "body", n.content));
-  for (const [key, kind, i] of [["question", "q", 1], ["exam", "exam", 2]]) {
-    if (!n[key]) continue;
+  // 예전에 '중요'만 체크한 기록은 글 대신 안내 문장을 보여 줍니다.
+  const exam = n.exam || (n.important ? "시험에 중요하다고 표시해 둔 기록이에요." : "");
+  for (const [text, kind, i] of [[n.question, "q", 1], [exam, "exam", 2]]) {
+    if (!text) continue;
     const box = el("div", `note ${kind}`);
-    box.append(el("b", "", SAID[i]), document.createTextNode(n[key]));
+    box.append(el("b", "", SAID[i]), document.createTextNode(text));
     card.append(box);
   }
   return card;
@@ -463,7 +513,6 @@ async function start() {
 
   $("form").onsubmit = (e) => {
     e.preventDefault();
-    if (pending) return;
     const name = chosenSubject();
     const content = $("content").value.trim();
     const missing = !name ? "과목을 골라 주세요." : !content ? "배운 내용을 적어 주세요." : "";
@@ -499,10 +548,20 @@ async function start() {
 
   $("openSettings").onclick = () => {
     go("settingsScreen", "forward", () => {
+      // 기기에서 동작 줄이기를 켠 경우에만 선택지를 보여 줍니다.
+      $("motionRow").hidden = !calm.matches;
+      $("forceSlide").checked = forceSlide;
       draftList = [...subjects];
       $("newSubject").value = $("settingsError").textContent = "";
       renderSettings();
     });
+  };
+  $("forceSlide").onchange = (e) => {
+    forceSlide = e.target.checked;
+    try {
+      if (forceSlide) localStorage.setItem(MOTION_KEY, "slide");
+      else localStorage.removeItem(MOTION_KEY);
+    } catch {}
   };
   $("addForm").onsubmit = (e) => { e.preventDefault(); addSubject(); };
   $("defaults").onclick = () => { draftList = [...DEFAULT_SUBJECTS]; renderSettings(); };
@@ -533,7 +592,7 @@ async function start() {
     saveDraft();
   });
   $("form").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing && !e.repeat) {
       e.preventDefault();
       $("form").requestSubmit();
     }
