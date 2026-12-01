@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>쉬는 시간 기록장</title>
+<style>
+  :root{--bg:#f5f6f8;--card:#fff;--text:#1c1f24;--sub:#667085;--line:#e1e4ea;--main:#2457d6;--soft:#eaf0ff;--warn:#b42318}
+  @media (prefers-color-scheme:dark){:root{--bg:#111317;--card:#1a1d23;--text:#eceef2;--sub:#9aa3b2;--line:#2c313a;--main:#6e96ff;--soft:#222c47;--warn:#ff8a80}}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Noto Sans KR",sans-serif}
+  main{max-width:640px;margin:0 auto;padding:16px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  h1{font-size:1.3rem;margin:8px 0}
+  h2{font-size:1.15rem;margin:0 0 12px}
+  h2 label{margin:0;color:var(--text);font-size:inherit}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0}
+  button,input,textarea,select{font:inherit;color:inherit}
+  button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 14px}
+  button.primary{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
+  input,textarea,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+  input[type=checkbox]{width:auto}
+  textarea{resize:vertical}
+  label{display:block;margin:10px 0 4px;color:var(--sub);font-size:.9rem}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row>.grow{flex:1;min-width:130px}
+  .row>span.grow:empty{min-width:0}
+  .check{display:flex;gap:6px;align-items:center;margin:0;color:var(--text)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips button{border-radius:99px;padding:5px 12px}
+  .chips button[aria-pressed=true]{background:var(--main);border-color:var(--main);color:#fff}
+  .day{color:var(--sub);font-size:.9rem;margin:18px 2px 0}
+  .tag{background:var(--soft);border-radius:6px;padding:2px 8px;font-size:.85rem}
+  .body{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+  .q{border-left:3px solid var(--warn);padding-left:10px}
+  .small{font-size:.85rem;color:var(--sub)}
+  .link{border:0;background:none;color:var(--sub);padding:4px 6px;font-size:.85rem}
+  #msg{position:sticky;bottom:12px;text-align:center;pointer-events:none}
+  #msg span{display:inline-block;background:var(--text);color:var(--bg);border-radius:99px;padding:8px 16px;font-size:.9rem}
+  button:disabled{opacity:.4;cursor:default}
+  dialog{width:min(440px,calc(100% - 32px));max-height:85vh;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:16px}
+  dialog::backdrop{background:#0008}
+  #subjectList{list-style:none;padding:0;margin:8px 0}
+  #subjectList li{display:flex;gap:4px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+  #subjectList span{flex:1;overflow-wrap:anywhere}
+  .ad{min-height:120px}
+  .ad p{margin:0 0 6px}
+  .ad:has(ins[data-ad-status=unfilled]){display:none}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>쉬는 시간 기록장</h1>
+    <button id="logout" hidden>로그아웃</button>
+  </header>
+
+  <section id="loading" class="card">불러오는 중… 계속 이 화면이면 인터넷 연결을 확인해 주세요.</section>
+
+  <section id="login" class="card" hidden>
+    <p>방금 배운 것을 짧게 적고, 나중에 다시 찾아보세요.</p>
+    <button id="google" class="primary">Google 계정으로 로그인</button>
+    <p class="small">카카오톡 같은 앱 안의 브라우저에서는 로그인이 안 될 수 있어요. Chrome이나 Safari에서 열어 주세요.</p>
+    <p id="loginError" class="small" role="alert"></p>
+  </section>
+
+  <div id="app" hidden>
+    <form id="form" class="card" novalidate>
+      <div class="row">
+        <div class="grow"><input id="date" type="date" aria-label="날짜"></div>
+        <div class="grow">
+          <select id="period" aria-label="교시">
+            <option value="1">1교시</option><option value="2">2교시</option><option value="3">3교시</option>
+            <option value="4">4교시</option><option value="5">5교시</option><option value="6">6교시</option>
+            <option value="7">7교시</option><option value="8">8교시</option><option value="0">기타</option>
+          </select>
+        </div>
+      </div>
+      <p id="progress" class="small"></p>
+
+      <div class="step" data-step="0">
+        <h2 id="q0">이번 시간은 어떤 과목이었나요?</h2>
+        <div id="subjects" class="chips" role="group" aria-labelledby="q0"></div>
+        <input id="custom" maxlength="20" placeholder="과목 이름 입력" aria-label="과목 직접 입력" hidden style="margin-top:8px">
+        <p><button type="button" id="openSettings" class="link" disabled>⚙ 과목 설정</button></p>
+      </div>
+      <div class="step" data-step="1">
+        <h2><label for="content">오늘은 무엇을 배웠나요?</label></h2>
+        <textarea id="content" rows="5" maxlength="5000" placeholder="핵심만 2~3줄이면 충분해요"></textarea>
+      </div>
+      <div class="step" data-step="2">
+        <h2><label for="question">헷갈리거나 더 궁금한 것이 있었나요?</label></h2>
+        <textarea id="question" rows="3" maxlength="1000" placeholder="없으면 비워 두고 다음으로"></textarea>
+      </div>
+      <div class="step" data-step="3">
+        <h2>시험에 중요해 보이는 내용인가요?</h2>
+        <label class="check"><input id="important" type="checkbox"> 네, 중요해요</label>
+      </div>
+
+      <div class="row" style="margin-top:14px">
+        <button type="button" id="back">이전</button>
+        <button type="button" id="cancel" hidden>수정 취소</button>
+        <span class="grow"></span>
+        <button id="next" class="primary">다음</button>
+      </div>
+      <p class="small">Ctrl(⌘) + Enter로도 넘어갈 수 있어요.</p>
+    </form>
+
+    <section class="card">
+      <h2>찾아보기</h2>
+      <input id="search" type="search" placeholder="검색어 (띄어 쓰면 모두 포함)" aria-label="검색어">
+      <div class="row" style="margin-top:8px">
+        <select id="filterSubject" class="grow" aria-label="과목 필터"></select>
+        <input id="filterDate" class="grow" type="date" aria-label="날짜 필터">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="check"><input id="onlyImportant" type="checkbox"> 중요만</label>
+        <label class="check grow"><input id="onlyQuestion" type="checkbox"> 헷갈린 것만</label>
+        <button type="button" id="reset">초기화</button>
+      </div>
+      <p id="status" class="small"></p>
+    </section>
+    <div id="list"></div>
+  </div>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">과목 설정</h2>
+    <form id="addForm" class="row">
+      <input id="newSubject" class="grow" maxlength="20" placeholder="새 과목 이름" aria-label="새 과목 이름">
+      <button>추가</button>
+    </form>
+    <p id="settingsError" class="small" role="alert"></p>
+    <ul id="subjectList"></ul>
+    <p class="small">목록에서 삭제해도 이미 적은 기록은 남아요.</p>
+    <div class="row">
+      <button type="button" id="defaults" class="link">기본 목록</button>
+      <span class="grow"></span>
+      <button type="button" id="closeSettings">취소</button>
+      <button type="button" id="saveSettings" class="primary">저장</button>
+    </div>
+  </dialog>
+  <div id="msg" role="status"></div>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
