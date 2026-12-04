@@ -582,7 +582,11 @@ async function start() {
     } catch {}
   };
   $("addForm").onsubmit = (e) => { e.preventDefault(); addSubject(); };
-  $("defaults").onclick = () => { draftList = [...DEFAULT_SUBJECTS]; renderSettings(); };
+  $("defaults").onclick = () => {
+    if (!confirm("기본 목록으로 바꿀까요?")) return;
+    draftList = [...DEFAULT_SUBJECTS];
+    renderSettings();
+  };
   $("closeSettings").onclick = () => go("record", "back");
   $("saveSettings").onclick = () => {
     // 입력만 하고 '추가'를 누르지 않은 이름도 함께 저장합니다.
