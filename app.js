@@ -509,7 +509,18 @@ function renderList() {
   $("status").textContent = `${found.length}개 / 전체 ${notes.length}개`;
 }
 
-// ---------- 파일로 저장 (지금 찾아보기에 보이는 기록, AI에 올려 쓰기 좋게 마크다운) ----------
+// ---------- 파일로 저장하기 (지금 찾아보기에 보이는 기록을 마크다운 파일로 만들어 내 구글 드라이브에 올려요) ----------
+let saveToDrive = null;
+function downloadFile(name, text) {
+  const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
 function exportNotes() {
   if (!shown.length) return toast("저장할 기록이 없어요.");
   const list = [...shown].sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period || (a.createdAt || 0) - (b.createdAt || 0));
@@ -543,15 +554,36 @@ function exportNotes() {
     else if (n.important) lines.push("- 시험에 중요한 것: (중요 표시만 있음)");
     lines.push("");
   }
-  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `쉬는 시간 기록 ${from} ~ ${to}.md`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  toast(`${list.length}개 기록을 파일로 저장했어요.`);
+  const name = `쉬는 시간 기록 ${from} ~ ${to}.md`;
+  const text = lines.join("\n");
+  // 둘러보기(예시 기록)에서는 드라이브 대신 기기에 저장합니다.
+  if (!saveToDrive || user?.guest) {
+    downloadFile(name, text);
+    return toast(`${list.length}개 기록을 파일로 저장했어요.`);
+  }
+  const btn = $("exportNotes"), msg = $("exportMsg");
+  btn.disabled = true;
+  btn.textContent = "드라이브에 저장하는 중…";
+  msg.hidden = true;
+  saveToDrive(name, text).then((link) => {
+    msg.replaceChildren(document.createTextNode("드라이브의 '쉬는 시간 기록장' 폴더에 저장했어요. "));
+    if (link) {
+      const open = el("a", "", "열기");
+      open.href = link;
+      open.target = "_blank";
+      open.rel = "noopener";
+      msg.append(open);
+    }
+    msg.hidden = false;
+    toast(`${list.length}개 기록을 드라이브에 저장했어요.`);
+  }).catch((e) => {
+    const code = String(e?.code || e?.message || "");
+    if (/popup-closed|cancelled-popup|popup-blocked/.test(code)) return toast("드라이브 저장을 취소했어요.");
+    if (confirm("드라이브에 저장하지 못했어요. 이 기기에 파일로 저장할까요?")) downloadFile(name, text);
+  }).finally(() => {
+    btn.disabled = false;
+    btn.textContent = "파일로 저장하기";
+  });
 }
 
 // ---------- 게스트로 둘러보기 (로그인 없이, 이 화면에서만 보이고 저장되지 않아요) ----------
@@ -621,6 +653,43 @@ async function start() {
     update: (id, data) => db_.updateDoc(db_.doc(col(), id), data),
     remove: (id) => db_.deleteDoc(db_.doc(col(), id)),
     saveSubjects: (list) => db_.setDoc(settingsRef(), { list }),
+  };
+
+  // 구글 드라이브 저장: 이 앱이 만든 파일만 다루는 권한(drive.file)으로 '쉬는 시간 기록장' 폴더에 올립니다.
+  let driveToken = "", driveAt = 0;
+  saveToDrive = async (name, text) => {
+    if (!driveToken || Date.now() - driveAt > 45 * 60 * 1000) {
+      const provider = new authMod.GoogleAuthProvider();
+      provider.addScope("https://www.googleapis.com/auth/drive.file");
+      const res = await authMod.reauthenticateWithPopup(auth.currentUser, provider);
+      driveToken = authMod.GoogleAuthProvider.credentialFromResult(res)?.accessToken || "";
+      if (!driveToken) throw new Error("no-token");
+      driveAt = Date.now();
+    }
+    const G = "https://www.googleapis.com", H = { Authorization: `Bearer ${driveToken}` };
+    const check = (r) => {
+      if (r.status === 401) driveToken = "";
+      if (!r.ok) throw new Error(`drive-${r.status}`);
+      return r.json();
+    };
+    const FOLDER = "쉬는 시간 기록장";
+    const q = encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+    let folder = (await fetch(`${G}/drive/v3/files?q=${q}&fields=files(id)`, { headers: H }).then(check)).files?.[0]?.id;
+    if (!folder) {
+      folder = (await fetch(`${G}/drive/v3/files?fields=id`, {
+        method: "POST", headers: { ...H, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: FOLDER, mimeType: "application/vnd.google-apps.folder" }),
+      }).then(check)).id;
+    }
+    const b = `classlog${Date.now()}`;
+    const body = new Blob([
+      `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder], mimeType: "text/markdown" })}\r\n`,
+      `--${b}\r\nContent-Type: text/markdown; charset=UTF-8\r\n\r\n`, text, `\r\n--${b}--`,
+    ]);
+    const file = await fetch(`${G}/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink`, {
+      method: "POST", headers: { ...H, "Content-Type": `multipart/related; boundary=${b}` }, body,
+    }).then(check);
+    return file.webViewLink || "";
   };
 
   const googleLabel = (busy) => {

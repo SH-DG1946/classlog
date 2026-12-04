@@ -152,6 +152,8 @@
   #recordAd .ad{margin:0}
   .side{display:none}
   .export{width:100%;margin-top:10px;min-height:46px;font-size:.88rem;font-weight:600;color:var(--link);box-shadow:var(--shadow)}
+  #exportMsg{margin:8px 4px 0}
+  #exportMsg a{color:var(--link);font-weight:700}
   #filterAd,#recordAdPc{display:none}
   #filterAd .ad,#recordAdPc .ad{margin:14px 0 0;padding:8px 10px 14px;border-radius:24px;background:var(--card)}
   #recordAdPc{max-width:328px;margin:24px auto 0}
@@ -325,7 +327,8 @@
         <label class="toggle"><input id="onlyQuestion" type="checkbox"><span>헷갈렸던 것</span></label>
       </div>
       <p id="status" class="sub" role="status"></p>
-      <button type="button" id="exportNotes" class="export">AI에 쓸 수 있게 파일로 저장</button>
+      <button type="button" id="exportNotes" class="export">파일로 저장하기</button>
+      <p id="exportMsg" class="sub" role="status" hidden></p>
       <div id="filterAd" hidden></div>
     </div>
     <div id="list"></div>
