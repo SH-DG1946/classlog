@@ -28,7 +28,7 @@ const OTHER_EXAMPLES = ["새로 배운 개념과 그 뜻을 한두 줄로 정리
 let user = null, notes = [], loaded = false, unsubscribe = null;
 let subjects = [...DEFAULT_SUBJECTS], draftList = [], filterSubject = "";
 let subject = "", period = 1, step = 1, editing = null, view = "login", msgTimer = 0, leaving = false;
-let api = null;
+let api = null, dateSet = false, periodSet = false;
 
 function today() {
   const d = new Date();
@@ -160,7 +160,7 @@ function setExamples() {
 }
 function renderPeriods() {
   $("periods").replaceChildren(...[1, 2, 3, 4, 5, 6, 7, 8, 0].map((n) => {
-    const b = button(n ? `${n}교시` : "기타", "", () => { period = n; renderPeriods(); renderHistory(); saveDraft(); });
+    const b = button(n ? `${n}교시` : "기타", "", () => { period = n; periodSet = true; renderPeriods(); renderHistory(); saveDraft(); });
     b.setAttribute("aria-pressed", String(n === period));
     return b;
   }));
@@ -221,10 +221,23 @@ function goTo(n, dir) {
     else window.scrollTo(0, 0);
   }, wide.matches ? $("pane") : $("screens"));
 }
+// 시간표 (시작·끝 시각, 분 단위). 수업 중이면 그 교시, 쉬는 시간이면 방금 끝난 교시입니다.
+const TIMETABLE = [[520, 570], [580, 630], [640, 690], [700, 750], [810, 860], [870, 920], [940, 990], [1000, 1050]];
+function periodNow(date = new Date()) {
+  const m = date.getHours() * 60 + date.getMinutes();
+  let found = 1;
+  TIMETABLE.forEach(([start], i) => { if (m >= start) found = i + 1; });
+  return found;
+}
+// 날짜와 교시를 직접 바꾸지 않았다면 지금 시각에 맞춥니다. 과목은 건드리지 않습니다.
 function suggestPeriod() {
-  const used = notes.filter((n) => n.date === today()).map((n) => n.period).filter((p) => p > 0);
-  period = used.length ? Math.min(Math.max(...used) + 1, 8) : 1;
+  period = periodNow();
   renderPeriods();
+}
+function syncNow() {
+  if (!dateSet) $("date").value = today();
+  if (!periodSet) suggestPeriod();
+  renderHistory();
 }
 function isBlank() {
   return !editing && !subject && FIELDS.every((id) => !$(id).value);
@@ -283,7 +296,7 @@ function saveDraft() {
     if (isBlank()) return localStorage.removeItem(draftKey());
     localStorage.setItem(draftKey(), JSON.stringify({
       date: $("date").value, period, subject, custom: $("custom").value,
-      content: $("content").value, question: $("question").value, exam: $("exam").value, step,
+      content: $("content").value, question: $("question").value, exam: $("exam").value, step, dateSet, periodSet,
     }));
   } catch {}
 }
@@ -299,6 +312,7 @@ function fill(v) {
 }
 function resetForm() {
   editing = null;
+  dateSet = periodSet = false;
   step = 1;
   fill({ date: today(), period: 1, subject: "" });
   suggestPeriod();
@@ -310,6 +324,9 @@ function restoreDraft() {
     const d = JSON.parse(localStorage.getItem(draftKey()));
     if (!d) return;
     fill(d);
+    dateSet = !!d.dateSet;
+    periodSet = !!d.periodSet;
+    syncNow();
     keepSubject();
     goTo(d.content ? Math.min(Math.max(Number(d.step) || 1, 1), 3) : 1);
   } catch {}
@@ -589,6 +606,7 @@ async function start() {
   $("cancel").onclick = endEdit;
   $("form").addEventListener("input", (e) => {
     if (e.target.id === "custom") setExamples();
+    if (e.target.id === "date") dateSet = true;
     if (e.target.id === "custom" || e.target.id === "date") renderHistory();
     saveDraft();
   });
@@ -608,7 +626,9 @@ async function start() {
   $("reset").onclick = () => { clearFilters(); renderFilterSubjects(); renderList(); };
   // 다음 날 다시 열면 빈 질문의 날짜를 오늘로 바꿉니다.
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && user && isBlank() && $("date").value !== today()) resetForm();
+    if (!document.hidden && user && !editing) {
+      if (isBlank()) resetForm(); else syncNow();
+    }
   });
 
   authMod.onAuthStateChanged(auth, (u) => {
