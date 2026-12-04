@@ -142,6 +142,7 @@ function setView(name) {
   const pushed = name === "login" || name === "settingsScreen" || (name === "record" && !!editing);
   $("tabs").hidden = pushed;
   document.body.classList.toggle("pushed", pushed);
+  document.body.classList.toggle("sidebanners", hasSideAds && (name === "record" || name === "browse"));
   $("tabRecord").toggleAttribute("aria-current", false);
   $("tabBrowse").toggleAttribute("aria-current", false);
   $(name === "browse" ? "tabBrowse" : "tabRecord").setAttribute("aria-current", "page");
@@ -208,7 +209,7 @@ function renderStep() {
   $("back").hidden = !!editing || step === 1;
   $("cancel").hidden = !editing;
   $("next").textContent = editing ? "수정 저장" : step === 3 ? "저장하기" : "다음";
-  $("recordAd").hidden = !!editing || step !== 3 || !$("recordAd").childElementCount;
+  $("recordAd").hidden = !!editing || step === 1 || !$("recordAd").childElementCount;
   renderHistory();
 }
 function goTo(n, dir) {
@@ -291,7 +292,7 @@ function addSubject() {
 // ---------- 임시 저장 (이 기기에만) ----------
 const draftKey = () => `classlog-draft-${user.uid}`;
 function saveDraft() {
-  if (!user || editing) return;
+  if (!user || user.guest || editing) return;
   try {
     if (isBlank()) return localStorage.removeItem(draftKey());
     localStorage.setItem(draftKey(), JSON.stringify({
@@ -345,57 +346,75 @@ function endEdit() {
   go("browse", "back", restoreDraft);
 }
 
-// ---------- 광고 ----------
-// ads-config.js에 값이 있을 때만 만듭니다. 광고는 화면에 가까워졌을 때 불러오고, 만든 상자는 옮기지 않습니다.
-const AD_EVERY = 3;
-let browseAds = [], adScript = null, adsBroken = false;
-const adsOn = (slot) => !adsBroken && !!adsConfig.client && !!slot;
+// ---------- 광고 (카카오 애드핏) ----------
+// ads-config.js에 광고단위 ID가 있는 자리에만 만듭니다. 광고는 화면에 가까워졌을 때 불러오고,
+// 광고가 없거나 실패하면 그 자리는 접습니다.
+const AD_EVERY = 5;
+const AD_SDK = "https://t1.kakaocdn.net/kas/static/ba.min.js";
+let browseAds = [], adMode = "", adScript = null, adSeq = 0, adTimer = 0;
+const hasSideAds = !!(adsConfig.sideLeft.unit || adsConfig.sideRight.unit);
+const listAdSpec = () => (wide.matches ? adsConfig.listPc : adsConfig.listPhone);
+const listUnits = () => listAdSpec().units.filter(Boolean);
 function loadAdScript() {
-  if (adScript || !adsConfig.client) return;
-  adScript = document.createElement("script");
-  adScript.async = true;
-  adScript.crossOrigin = "anonymous";
-  adScript.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsConfig.client)}`;
-  adScript.onerror = () => {
-    adsBroken = true;
-    document.querySelectorAll(".ad").forEach((a) => a.remove());
-    $("recordAd").hidden = true;
-  };
-  document.head.append(adScript);
+  // 나중에 만든 광고 자리도 읽도록 스크립트를 다시 붙입니다. (한꺼번에 만들어지면 한 번만)
+  clearTimeout(adTimer);
+  adTimer = setTimeout(() => {
+    adScript?.remove();
+    adScript = document.createElement("script");
+    adScript.async = true;
+    adScript.charset = "utf-8";
+    adScript.src = AD_SDK;
+    adScript.onerror = () => document.querySelectorAll(".ad").forEach((a) => (a.dataset.failed = "1"));
+    document.head.append(adScript);
+  }, 60);
 }
 const adWatch = new IntersectionObserver((entries) => {
   for (const { isIntersecting, target } of entries) {
     if (!isIntersecting || !target.offsetWidth) continue;
     adWatch.unobserve(target);
-    const ins = el("ins", "adsbygoogle");
-    ins.style.display = "block";
-    Object.assign(ins.dataset, { adClient: adsConfig.client, adSlot: target.dataset.slot, adFormat: "auto", fullWidthResponsive: "true" });
-    target.append(ins);
-    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch {}
+    const fail = `adFail${++adSeq}`;
+    window[fail] = () => { target.dataset.failed = "1"; };
+    const ins = el("ins", "kakao_ad_area");
+    ins.style.display = "none";
+    ins.setAttribute("data-ad-unit", target.dataset.unit);
+    ins.setAttribute("data-ad-width", target.dataset.width);
+    ins.setAttribute("data-ad-height", target.dataset.height);
+    ins.setAttribute("data-ad-onfail", fail);
+    target.querySelector(".adbox").append(ins);
+    loadAdScript();
   }
 }, { rootMargin: "100px" });
-function makeAd(slot) {
+function makeAd(spec, unit) {
   const box = el("aside", "ad");
   box.setAttribute("aria-label", "광고");
-  box.dataset.slot = slot;
-  box.append(el("p", "", "광고"));
+  Object.assign(box.dataset, { unit, width: spec.width, height: spec.height });
+  const inner = el("div", "adbox");
+  inner.style.minHeight = `${spec.height}px`;
+  box.append(el("p", "", "광고"), inner);
   return box;
 }
-function setupAds() {
-  browseAds = [];
-  $("recordAd").replaceChildren();
-  loadAdScript();
-  if (adsOn(adsConfig.recordSlot)) {
-    const box = makeAd(adsConfig.recordSlot);
-    $("recordAd").append(box);
-    adWatch.observe(box);
-  }
+function putAd(id, spec) {
+  $(id).replaceChildren();
+  if (!spec.unit) return;
+  const box = makeAd(spec, spec.unit);
+  $(id).append(box);
+  adWatch.observe(box);
 }
-// parts[i] 뒤에 i번째 광고가 들어갑니다. 기록이 많아질수록 광고도 늘어납니다.
+function setupAds() {
+  browseAds.forEach((ad) => ad.remove());
+  browseAds = [];
+  adMode = "";
+  putAd("recordAd", adsConfig.recordPhone);
+  putAd("sideL", adsConfig.sideLeft);
+  putAd("sideR", adsConfig.sideRight);
+}
+// parts[i] 뒤에 i번째 광고가 들어갑니다.
 function drawList(parts, count) {
   const list = $("list");
+  const mode = wide.matches ? "pc" : "phone";
+  if (mode !== adMode) { browseAds.forEach((ad) => ad.remove()); browseAds = []; adMode = mode; }
   for (const child of [...list.children]) if (!browseAds.includes(child)) child.remove();
-  while (browseAds.length < count) browseAds.push(makeAd(adsConfig.slot));
+  while (browseAds.length < count) browseAds.push(makeAd(listAdSpec(), listUnits()[browseAds.length]));
   browseAds.forEach((ad, i) => {
     if (i < count && ad.parentNode !== list) { list.append(ad); adWatch.observe(ad); }
     ad.hidden = i >= count;
@@ -403,6 +422,8 @@ function drawList(parts, count) {
   for (let i = 0; i < count; i++) browseAds[i].before(...parts[i]);
   list.append(...parts.slice(count).flat());
 }
+// 화면 크기가 바뀌어 휴대폰과 PC가 서로 바뀌면 목록의 광고를 다시 짭니다.
+wide.addEventListener("change", () => { if (loaded) renderList(); });
 
 // ---------- 찾아보기 ----------
 function renderFilterSubjects() {
@@ -453,6 +474,9 @@ function renderList() {
       && (!$("onlyQuestion").checked || n.question);
   }).sort((a, b) => b.date.localeCompare(a.date) || b.period - a.period || b.createdAt - a.createdAt);
 
+  // 기록 5개마다 광고 하나 (휴대폰 최대 4개, PC 최대 2개). 맨 끝에는 넣지 않습니다.
+  const adCount = Math.min(listUnits().length, Math.floor((found.length - 1) / AD_EVERY));
+  const cuts = new Set(Array.from({ length: adCount }, (_, j) => (j + 1) * AD_EVERY));
   const parts = [[]];
   let day = "";
   found.forEach((n, i) => {
@@ -462,11 +486,57 @@ function renderList() {
       parts.at(-1).push(el("p", "day", label));
     }
     parts.at(-1).push(renderCard(n));
-    if ((i + 1) % AD_EVERY === 0) parts.push([]);
+    if (cuts.has(i + 1)) parts.push([]);
   });
   if (!found.length) parts[0].push(el("p", "empty", notes.length ? "조건에 맞는 기록이 없어요." : "아직 기록이 없어요. 첫 기록을 남겨 보세요."));
-  drawList(parts, adsOn(adsConfig.slot) ? parts.length - 1 : 0);
+  drawList(parts, parts.length - 1);
   $("status").textContent = `${found.length}개 / 전체 ${notes.length}개`;
+}
+
+
+// ---------- 게스트로 둘러보기 (로그인 없이, 이 화면에서만 보이고 저장되지 않아요) ----------
+const SAMPLE = [
+  ["수학", "함수의 합성은 안쪽 함수부터 계산한다. (f∘g)(x) = f(g(x))", "f∘g와 g∘f가 왜 다른지 헷갈림", "합성함수 계산 문제"],
+  ["영어", "관계대명사 that은 계속적 용법으로 쓸 수 없다. 앞에 쉼표가 있으면 which나 who를 쓴다.", "what과 that의 차이", "관계대명사 빈칸 문제"],
+  ["국어", "청산별곡의 후렴구는 운율을 만들고 화자의 정서를 반복해서 강조한다.", "", ""],
+  ["통합과학", "산화는 산소를 얻거나 전자를 잃는 반응, 환원은 산소를 잃거나 전자를 얻는 반응이다.", "전자의 이동 방향이 자꾸 반대로 생각남", "산화·환원 판별"],
+  ["한국사", "4·19 혁명은 3·15 부정선거에 항의하며 일어났고 이승만 대통령의 하야로 이어졌다.", "", "시기 순서 배열"],
+  ["통합사회", "기후 변화에 대응하려면 온실가스 감축과 함께 이미 생긴 변화에 적응하는 정책도 필요하다.", "감축과 적응이 어떻게 다른지", ""],
+  ["정보", "반복문은 같은 일을 여러 번 할 때 쓴다. for는 횟수가 정해졌을 때, while은 조건이 참인 동안 쓴다.", "", "반복문 출력 결과 구하기"],
+  ["수학", "이차함수 y=a(x-p)²+q의 꼭짓점은 (p, q)이다. 꼭짓점부터 확인하면 그래프가 쉽다.", "", "꼭짓점 구하기"],
+  ["영어", "수동태는 'be + 과거분사'. 행위자가 중요하지 않을 때 쓰고 by 이하는 생략할 수 있다.", "by를 꼭 써야 하는지", ""],
+  ["국어", "문학에서 화자는 작품 속에서 말하는 사람이고, 작가와 같지 않을 수 있다.", "화자와 작가를 구분하는 기준", "화자 파악 문제"],
+  ["통합과학", "원소는 주기율표에서 족이 같으면 화학적 성질이 비슷하다. 알칼리 금속은 물과 격렬하게 반응한다.", "", ""],
+  ["한국사", "6월 민주 항쟁(1987)의 결과로 대통령 직선제 개헌이 이루어졌다.", "", "1987년 개헌 내용"],
+  ["통합사회", "공정한 분배의 기준에는 능력, 노력, 필요 등이 있고 상황에 따라 우선순위가 달라진다.", "기준이 충돌할 때 어떻게 고르는지", ""],
+  ["정보", "정렬은 데이터를 일정한 순서로 늘어놓는 것. 버블 정렬은 이웃한 두 값을 비교하며 바꾼다.", "", ""],
+  ["수학", "인수분해 공식 a²-b²=(a+b)(a-b). 항이 두 개이고 제곱끼리 빼면 먼저 떠올리기.", "", "인수분해 계산"],
+  ["영어", "분사구문은 접속사와 주어를 줄여 만든다. 주어가 같을 때만 생략한다.", "주어가 다를 때는?", "분사구문 전환"],
+  ["국어", "비유법에는 직유, 은유, 의인, 활유가 있다. '같이, 처럼'이 있으면 직유다.", "", ""],
+  ["통합과학", "화학 결합은 이온 결합, 공유 결합, 금속 결합으로 나눈다. 이온 결합은 금속과 비금속 사이에서 생긴다.", "공유 결합과 구별하는 법", "결합 종류 구분"],
+  ["한국사", "대한민국 정부 수립(1948) 이후 농지 개혁으로 소작 제도가 정리되었다.", "", ""],
+  ["통합사회", "도시화의 문제로는 주택 부족, 교통 혼잡, 환경 오염이 있고 해결책도 함께 정리해 둔다.", "", "도시 문제와 해결"],
+  ["정보", "변수는 값을 담는 이름표다. 같은 이름에 새 값을 넣으면 앞의 값은 사라진다.", "", ""],
+  ["수학", "집합에서 합집합은 모든 원소, 교집합은 공통 원소, 여집합은 전체에서 빼고 남은 원소.", "", "벤 다이어그램 문제"],
+  ["영어", "가정법 과거는 현재 사실의 반대. If I were you, I would ... 에서 be동사는 were를 쓴다.", "was가 아니라 were인 이유", "가정법 문장 고치기"],
+  ["국어", "소설의 시점에는 1인칭 주인공, 1인칭 관찰자, 3인칭 관찰자, 전지적 작가가 있다.", "", ""],
+  ["통합과학", "지구 시스템은 지권, 수권, 기권, 생물권, 외권이 서로 영향을 주고받는다.", "", "상호 작용 예시"],
+  ["한국사", "일제 강점기 3·1 운동 이후 대한민국 임시 정부가 상하이에 세워졌다.", "", "임시 정부 수립 시기"],
+  ["통합사회", "문화 상대주의는 각 문화를 그 사회의 맥락에서 이해하는 태도이다. 극단으로 가면 인권 침해도 인정하게 될 수 있다.", "어디까지 인정해야 하는지", ""],
+  ["정보", "알고리즘의 표현 방법에는 순서도와 의사 코드가 있다. 순서도는 도형과 화살표로 나타낸다.", "", ""],
+  ["수학", "삼각형의 무게중심은 세 중선의 교점이고, 각 중선을 2:1로 나눈다.", "꼭짓점 쪽이 2인지 헷갈림", "무게중심 좌표"],
+  ["영어", "to부정사의 명사적 용법: 주어, 목적어, 보어 자리에 올 수 있다.", "", ""],
+  ["국어", "음운 변동에는 교체, 탈락, 첨가, 축약이 있다. '국물'이 [궁물]이 되는 것은 비음화(교체).", "", "음운 변동 구분"],
+  ["통합과학", "물질의 상태 변화에서 열을 흡수하면 분자 사이 거리가 멀어진다. 융해, 기화, 승화는 열을 흡수한다.", "", ""],
+];
+function sampleNotes() {
+  const now = new Date();
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return SAMPLE.map(([subject, content, question, exam], i) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - Math.floor(i / 3) - (i % 2));
+    return { id: `guest${i}`, date: iso(d), period: (i * 3) % 8 + 1, subject, content, question, exam, important: !!exam, createdAt: now.getTime() - i * 3600000 };
+  });
 }
 
 // ---------- 시작 ----------
@@ -512,7 +582,34 @@ async function start() {
     if (mine === attempt) googleLabel(false);
   };
 
+
+  // 로그인 없이 둘러보기: 예시 기록으로 모든 화면을 볼 수 있고, 아무것도 저장되지 않아요.
+  const enterGuest = () => {
+    unsubscribe?.();
+    user = { uid: "guest", guest: true };
+    notes = sampleNotes();
+    loaded = true;
+    editing = null;
+    clearFilters();
+    subjects = [...DEFAULT_SUBJECTS];
+    $("openSettings").disabled = false;
+    $("logout").textContent = "나가기";
+    api = {
+      add: async (data) => { notes = [{ ...data, id: `guest-${Date.now()}` }, ...notes]; renderFilterSubjects(); renderList(); },
+      update: async (id, data) => { notes = notes.map((n) => (n.id === id ? { ...n, ...data } : n)); renderFilterSubjects(); renderList(); },
+      remove: async (id) => { notes = notes.filter((n) => n.id !== id); renderFilterSubjects(); renderList(); },
+      saveSubjects: async () => {},
+    };
+    setupAds();
+    resetForm();
+    renderFilterSubjects();
+    renderList();
+    go("record", "forward");
+  };
+  $("guest").onclick = enterGuest;
+
   $("logout").onclick = async () => {
+    if (user?.guest) return location.reload();
     if (!confirm("로그아웃하면 이 기기의 임시 저장 내용이 지워져요. 로그아웃할까요?")) return;
     loading("로그아웃하는 중…");
     const synced = await Promise.race([

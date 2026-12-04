@@ -140,13 +140,14 @@
   .note.exam{background:var(--soft);color:var(--softtext)}
 
   /* 광고: 설정값이 없으면 만들어지지 않습니다. */
-  .ad{flex-basis:100%;min-width:0;margin:12px 0;padding:8px 12px;border-radius:12px;background:var(--adbg);min-height:110px}
+  .ad{flex-basis:100%;min-width:0;margin:12px 0;padding:6px 12px 10px;border-radius:12px;background:var(--adbg)}
   .ad p{margin:0 0 4px;font-size:.7rem;color:var(--sub)}
-  .ad:has(ins[data-ad-status=unfilled]){display:none}
-  #recordAd{margin-top:22px}
-  #recordAd .ad{margin:0;padding-bottom:12px}
-  #recordAd+.actions{margin-top:26px;padding-top:24px;border-top:1px solid var(--line)}
-  #recordAd:empty+.actions,#recordAd[hidden]+.actions{margin-top:18px;padding-top:0;border-top:0}
+  .ad[data-failed]{display:none}
+  .adbox{display:flex;justify-content:center;align-items:center;overflow:hidden}
+  #recordAd{margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}
+  #recordAd .ad{margin:0}
+  .side{display:none}
+  #frame{display:block}
 
   /* 과목 설정 */
   .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px}
@@ -190,6 +191,8 @@
     .step textarea{min-height:260px}
     #form[data-step=edit] .step textarea{min-height:100px}
     .hint{display:block;margin-top:10px;text-align:right}
+    #recordAd{display:none}
+    #list .ad{flex:1 1 320px;margin:0}
     #browse{display:grid;grid-template-columns:320px minmax(0,1fr);gap:32px;align-items:start}
     #browse[hidden]{display:none}
     .filters{position:sticky;top:16px}
@@ -197,6 +200,13 @@
     .day:first-child{margin-top:0}
     .card{flex:1 1 320px}
     #settingsScreen{max-width:640px}
+  }
+  /* PC 양옆 긴 배너: 가운데 내용이 줄지 않도록 1200px 이상에서만 */
+  @media (min-width:1200px){
+    body.sidebanners #frame{display:grid;grid-template-columns:160px minmax(0,1120px) 160px;gap:16px;justify-content:center;padding:0 12px}
+    body.sidebanners .side{display:block;position:sticky;top:16px;align-self:start;margin-top:8px}
+    body.sidebanners .side .ad{margin:0;padding:6px 0 8px}
+    body.sidebanners .side .ad p{padding-left:8px}
   }
   @media (max-width:899px){
     #form[data-step="2"] #setup,#form[data-step="3"] #setup{display:none}
@@ -220,6 +230,8 @@
   <button type="button" id="logout">로그아웃</button>
 </header>
 
+<div id="frame">
+<div id="sideL" class="side"></div>
 <main id="screens">
   <section id="login" class="screen" hidden>
     <div class="notes" aria-hidden="true">
@@ -230,6 +242,7 @@
     <div class="brand"><img src="./icon.svg" alt=""><h1>쉬는 시간 기록장</h1></div>
     <p class="sub">방금 배운 것을 짧게 적고, 나중에 다시 찾아보세요.</p>
     <button type="button" id="google" class="primary"><span>Google 계정으로 로그인</span></button>
+    <button type="button" id="guest" style="margin-top:10px;min-height:48px;font-weight:600;color:var(--link)"><span>로그인 없이 둘러보기</span></button>
     <p class="sub" style="margin-top:14px">Chrome이나 Safari로 열어 주세요.</p>
     <p id="loginError" class="sub" role="alert" style="margin-top:10px;color:var(--danger)"></p>
   </section>
@@ -270,13 +283,13 @@
             <p class="sub">없으면 비워 두고 저장해도 돼요.</p>
             <textarea id="exam" rows="3" maxlength="1000"></textarea>
           </div>
-          <div id="recordAd" hidden></div>
           <div class="actions">
             <button type="button" id="back" hidden>이전</button>
             <button type="button" id="cancel" hidden>수정 취소</button>
             <button id="next" class="primary">다음</button>
           </div>
           <p class="sub hint">Ctrl(⌘) + Enter로도 넘어갈 수 있어요.</p>
+          <div id="recordAd" hidden></div>
         </div>
       </div>
     </form>
@@ -325,6 +338,8 @@
     </div>
   </section>
 </main>
+<div id="sideR" class="side"></div>
+</div>
 
 <nav id="tabs" aria-label="화면 이동" hidden>
   <button type="button" id="tabRecord">

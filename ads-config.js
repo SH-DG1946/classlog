@@ -1,7 +1,18 @@
-// 광고 승인을 받은 뒤(보호자 명의) 두 값을 넣으면 광고가 보입니다. 비어 있으면 광고가 없습니다.
+// 카카오 애드핏 광고단위 ID (DAN-으로 시작)를 넣으면 그 자리에 광고가 보입니다. 비어 있으면 광고가 없습니다.
+// 애드핏 매체 주소는 이 사이트 주소(내아이디.github.io)와 같아야 합니다.
+// 크기는 광고단위를 만들 때 고른 크기와 같아야 합니다. 같은 광고단위를 한 화면에 두 번 쓰지 않도록 자리마다 따로 만드세요.
 export const adsConfig = {
-  client: "", // 예: ca-pub-0000000000000000
-  slot: "",   // 찾아보기 목록에 넣을 광고 단위 ID (기록 3개마다 하나)
-  // 기록하기의 저장 버튼 위 광고. 버튼 근처 광고는 실수 클릭으로 정책 위반이 될 수 있어 비워 두는 것을 권장합니다.
-  recordSlot: "",
+  // 휴대폰 · 기록하기 (2·3번째 질문 아래, 버튼 아래에 한 개)
+  recordPhone: { unit: "DAN-2eccef2Z0hjLicoa", width: 320, height: 100 },
+  // 휴대폰 · 찾아보기: 기록 사이사이에 최대 4개 (단위 ID 4개)
+  listPhone: {
+    units: ["DAN-WaAD1csUeCGBwetB", "DAN-q1IFZoRj5c9wi4PY", "DAN-UFhbXrZgeTeskFyW", "DAN-aYwt1AnzQ7toIQfI"],
+    width: 320,
+    height: 100,
+  },
+  // PC · 기록하기와 찾아보기 양옆의 긴 배너 (화면 너비 1200px 이상일 때)
+  sideLeft: { unit: "DAN-5A96MtEUuzr5nObp", width: 160, height: 600 },
+  sideRight: { unit: "DAN-vvgjpNn2AmsoO0gZ", width: 160, height: 600 },
+  // PC · 찾아보기: 기록 카드 사이에 최대 2개 (단위 ID 2개)
+  listPc: { units: ["DAN-Uz7PnogiqWkHeEVR", "DAN-Uud0nQgR5tuD0UA5"], width: 300, height: 250 },
 };
