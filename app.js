@@ -98,7 +98,8 @@ function transition(dir, update, target = $("screens")) {
   document.body.append(layer);
 
   const forward = dir === "forward";
-  const slide = forceSlide || !calm.matches;
+  // 넓은 화면(PC)에서는 항상 부드럽게 겹쳐 바꾸고, 밀기 효과는 휴대폰에서만 씁니다.
+  const slide = !wide.matches && (forceSlide || !calm.matches);
   layer.style.zIndex = forward || !slide ? "1" : "3";
   // 새 화면이 위에 올 때는 이전 화면이 아래로 비치지 않도록 높이를 맞춥니다.
   Object.assign(target.style, { position: "relative", zIndex: "2", pointerEvents: "none", minHeight: forward && slide ? `${from.height}px` : "" });
@@ -549,7 +550,7 @@ async function start() {
   $("openSettings").onclick = () => {
     go("settingsScreen", "forward", () => {
       // 기기에서 동작 줄이기를 켠 경우에만 선택지를 보여 줍니다.
-      $("motionRow").hidden = !calm.matches;
+      $("motionRow").hidden = !calm.matches || wide.matches;
       $("forceSlide").checked = forceSlide;
       draftList = [...subjects];
       $("newSubject").value = $("settingsError").textContent = "";
