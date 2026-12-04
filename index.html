@@ -151,13 +151,14 @@
   #recordAd{margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}
   #recordAd .ad{margin:0}
   .side{display:none}
-  .export{width:100%;margin-top:10px;min-height:46px;font-size:.88rem;font-weight:600;color:var(--link);box-shadow:var(--shadow)}
+  .export{display:block;width:100%;margin-top:10px;min-height:46px;font-size:.88rem;font-weight:600;color:var(--link);box-shadow:var(--shadow)}
   #exportMsg{margin:8px 4px 0}
   #exportMsg a{color:var(--link);font-weight:700}
   #filterAd,#recordAdPc{display:none}
   #filterAd .ad,#recordAdPc .ad{margin:14px 0 0;padding:8px 10px 14px;border-radius:24px;background:var(--card)}
-  #recordAdPc{max-width:328px;margin:24px auto 0}
-  @media (min-width:900px) and (max-width:1199px){#filterAd,#recordAdPc{display:block}}
+  #recordAdPc{margin:24px auto 0;gap:12px;justify-content:center}
+  #recordAdPc .ad{flex:0 0 328px;width:328px;margin:0}
+  @media (min-width:900px) and (max-width:1199px){#filterAd{display:block}#recordAdPc{display:flex}}
   #frame{display:block}
 
   /* 과목 설정 */
@@ -327,7 +328,8 @@
         <label class="toggle"><input id="onlyQuestion" type="checkbox"><span>헷갈렸던 것</span></label>
       </div>
       <p id="status" class="sub" role="status"></p>
-      <button type="button" id="exportNotes" class="export">파일로 저장하기</button>
+      <button type="button" id="exportFile" class="export">파일로 다운로드</button>
+      <button type="button" id="exportDrive" class="export">드라이브에 저장</button>
       <p id="exportMsg" class="sub" role="status" hidden></p>
       <div id="filterAd" hidden></div>
     </div>

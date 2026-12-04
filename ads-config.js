@@ -16,7 +16,7 @@ export const adsConfig = {
   // PC · 찾아보기: 기록 카드 사이 (5개마다 1개)
   // 찾아보기 전체 광고는 최대 4개. 너비 900~1199px에서는 필터 아래 광고가 있어 목록에는 3개까지만 씁니다.
   listPc: { units: ["DAN-Uz7PnogiqWkHeEVR", "DAN-Uud0nQgR5tuD0UA5", "DAN-X7rxyDZIWMyFF7xF", "DAN-GNC1szY6yDDUSYHW"], width: 300, height: 250 },
-  // PC · 너비 900~1199px(양옆 배너가 없을 때)의 빈 공간: 찾아보기 필터 아래, 기록하기 아래
+  // PC · 너비 900~1199px(양옆 배너가 없을 때)의 빈 공간: 찾아보기 필터 아래, 기록하기 아래(2개, 나란히)
   filterPc: { unit: "DAN-OKiE2FPDbRSgvSCT", width: 300, height: 250 },
-  recordPc: { unit: "DAN-fOLwSD234mYKhTgi", width: 300, height: 250 },
+  recordPc: { units: ["DAN-fOLwSD234mYKhTgi", "DAN-yuyQl8NXKkTvMKQi"], width: 300, height: 250 },
 };

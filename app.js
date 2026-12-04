@@ -1,4 +1,5 @@
 import { firebaseConfig } from "./firebase-config.js";
+import { driveClientId } from "./drive-config.js";
 import { adsConfig } from "./ads-config.js";
 
 const V = "https://www.gstatic.com/firebasejs/13.4.0";
@@ -406,13 +407,22 @@ function putAd(id, spec) {
   $(id).append(box);
   adWatch.observe(box);
 }
+function putAds(id, spec) {
+  $(id).replaceChildren();
+  for (const unit of spec.units || []) {
+    if (!unit) continue;
+    const box = makeAd(spec, unit);
+    $(id).append(box);
+    adWatch.observe(box);
+  }
+}
 function setupAds() {
   browseAds.forEach((ad) => ad.remove());
   browseAds = [];
   adMode = "";
   putAd("recordAd", adsConfig.recordPhone);
   putAd("filterAd", adsConfig.filterPc || {});
-  putAd("recordAdPc", adsConfig.recordPc || {});
+  putAds("recordAdPc", adsConfig.recordPc || {});
   // 보이는 때는 CSS(너비 900~1199px)가 정합니다.
   $("filterAd").hidden = false;
   $("recordAdPc").hidden = false;
@@ -521,7 +531,7 @@ function downloadFile(name, text) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
-function exportNotes() {
+function exportNotes(toDrive) {
   if (!shown.length) return toast("저장할 기록이 없어요.");
   const list = [...shown].sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period || (a.createdAt || 0) - (b.createdAt || 0));
   const from = list[0].date, to = list.at(-1).date;
@@ -556,12 +566,12 @@ function exportNotes() {
   }
   const name = `쉬는 시간 기록 ${from} ~ ${to}.md`;
   const text = lines.join("\n");
-  // 둘러보기(예시 기록)에서는 드라이브 대신 기기에 저장합니다.
-  if (!saveToDrive || user?.guest) {
+  // 파일로 다운로드: 브라우저의 표준 다운로드로 받습니다.
+  if (!toDrive || !saveToDrive || user?.guest) {
     downloadFile(name, text);
-    return toast(`${list.length}개 기록을 파일로 저장했어요.`);
+    return toast(`${list.length}개 기록을 파일로 받았어요.`);
   }
-  const btn = $("exportNotes"), msg = $("exportMsg");
+  const btn = $("exportDrive"), msg = $("exportMsg");
   btn.disabled = true;
   btn.textContent = "드라이브에 저장하는 중…";
   msg.hidden = true;
@@ -578,11 +588,11 @@ function exportNotes() {
     toast(`${list.length}개 기록을 드라이브에 저장했어요.`);
   }).catch((e) => {
     const code = String(e?.code || e?.message || "");
-    if (/popup-closed|cancelled-popup|popup-blocked/.test(code)) return toast("드라이브 저장을 취소했어요.");
+    if (/popup[-_]closed|cancelled-popup|popup[-_]blocked|popup_failed_to_open/.test(code)) return toast("드라이브 저장을 취소했어요.");
     if (confirm("드라이브에 저장하지 못했어요. 이 기기에 파일로 저장할까요?")) downloadFile(name, text);
   }).finally(() => {
     btn.disabled = false;
-    btn.textContent = "파일로 저장하기";
+    btn.textContent = "드라이브에 저장";
   });
 }
 
@@ -656,16 +666,40 @@ async function start() {
   };
 
   // 구글 드라이브 저장: 이 앱이 만든 파일만 다루는 권한(drive.file)으로 '쉬는 시간 기록장' 폴더에 올립니다.
-  let driveToken = "", driveAt = 0;
-  saveToDrive = async (name, text) => {
-    if (!driveToken || Date.now() - driveAt > 45 * 60 * 1000) {
-      const provider = new authMod.GoogleAuthProvider();
-      provider.addScope("https://www.googleapis.com/auth/drive.file");
-      const res = await authMod.reauthenticateWithPopup(auth.currentUser, provider);
-      driveToken = authMod.GoogleAuthProvider.credentialFromResult(res)?.accessToken || "";
-      if (!driveToken) throw new Error("no-token");
-      driveAt = Date.now();
+  let driveToken = "", driveUntil = 0, gis = null;
+  const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+  const loadGis = () => (gis ||= new Promise((ok, no) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.onload = ok;
+    s.onerror = () => { gis = null; no(new Error("gis-load")); };
+    document.head.append(s);
+  }));
+  // 한 번 허락하면 그다음부터는 권한을 다시 묻지 않고 토큰만 새로 받습니다. (구글 로그인 정보가 있을 때)
+  const refreshToken = async () => {
+    if (driveClientId) {
+      await loadGis();
+      const r = await new Promise((ok, no) => {
+        const fail = (code) => no(Object.assign(new Error(code), { code }));
+        google.accounts.oauth2.initTokenClient({
+          client_id: driveClientId, scope: DRIVE_SCOPE, login_hint: auth.currentUser?.email || "",
+          callback: (res) => (res.error ? fail(res.error) : ok(res)),
+          error_callback: (e) => fail(e.type),
+        }).requestAccessToken({ prompt: "" });
+      });
+      driveToken = r.access_token;
+      driveUntil = Date.now() + (Number(r.expires_in) || 3600) * 1000 - 120000;
+      return;
     }
+    const provider = new authMod.GoogleAuthProvider();
+    provider.addScope(DRIVE_SCOPE);
+    const res = await authMod.reauthenticateWithPopup(auth.currentUser, provider);
+    driveToken = authMod.GoogleAuthProvider.credentialFromResult(res)?.accessToken || "";
+    if (!driveToken) throw new Error("no-token");
+    driveUntil = Date.now() + 45 * 60 * 1000;
+  };
+  saveToDrive = async (name, text) => {
+    if (!driveToken || Date.now() > driveUntil) await refreshToken();
     const G = "https://www.googleapis.com", H = { Authorization: `Bearer ${driveToken}` };
     const check = (r) => {
       if (r.status === 401) driveToken = "";
@@ -723,6 +757,7 @@ async function start() {
     subjects = [...DEFAULT_SUBJECTS];
     $("openSettings").disabled = false;
     $("logout").textContent = "나가기";
+    $("exportDrive").hidden = true;
     api = {
       add: async (data) => { notes = [{ ...data, id: `guest-${Date.now()}` }, ...notes]; renderFilterSubjects(); renderList(); },
       update: async (id, data) => { notes = notes.map((n) => (n.id === id ? { ...n, ...data } : n)); renderFilterSubjects(); renderList(); },
@@ -857,7 +892,8 @@ async function start() {
     filterSubject = $("search").value = $("filterFrom").value = $("filterTo").value = "";
     $("onlyImportant").checked = $("onlyQuestion").checked = false;
   };
-  $("exportNotes").onclick = exportNotes;
+  $("exportFile").onclick = () => exportNotes(false);
+  $("exportDrive").onclick = () => exportNotes(true);
   $("reset").onclick = () => { clearFilters(); renderFilterSubjects(); renderList(); };
   // 다음 날 다시 열면 빈 질문의 날짜를 오늘로 바꿉니다.
   document.addEventListener("visibilitychange", () => {
