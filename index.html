@@ -117,6 +117,9 @@
   #filterSubject button{flex:none;font-size:.88rem;color:var(--sub)}
   #filterSubject button[aria-pressed=true]{background:var(--text);color:var(--bg);font-weight:700}
   .filterrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .filterrow.range{flex-wrap:nowrap}
+  .filterrow.range span{color:var(--sub)}
+  .filterrow.range input[type=date]{flex:1 1 0;min-width:0;padding:8px 10px}
   .filterrow input[type=date]{width:100%;padding:8px 16px;border-color:transparent;border-radius:999px;font-size:.85rem}
   .only{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
   .only b{flex-basis:100%;padding-left:4px;font-size:.85rem;color:var(--sub)}
@@ -148,6 +151,11 @@
   #recordAd{margin-top:26px;padding-top:20px;border-top:1px solid var(--line)}
   #recordAd .ad{margin:0}
   .side{display:none}
+  .export{width:100%;margin-top:10px;min-height:46px;font-size:.88rem;font-weight:600;color:var(--link);box-shadow:var(--shadow)}
+  #filterAd,#recordAdPc{display:none}
+  #filterAd .ad,#recordAdPc .ad{margin:14px 0 0;padding:8px 10px 14px;border-radius:24px;background:var(--card)}
+  #recordAdPc{max-width:328px;margin:24px auto 0}
+  @media (min-width:900px) and (max-width:1199px){#filterAd,#recordAdPc{display:block}}
   #frame{display:block}
 
   /* 과목 설정 */
@@ -294,6 +302,7 @@
           <div id="recordAd" hidden></div>
         </div>
       </div>
+      <div id="recordAdPc" hidden></div>
     </form>
   </section>
 
@@ -305,8 +314,10 @@
       </div>
       <input id="search" type="search" placeholder="예) 이차함수" aria-label="검색어">
       <div id="filterSubject" role="group" aria-label="과목 거르기"></div>
-      <div class="filterrow">
-        <input id="filterDate" type="date" aria-label="날짜 거르기">
+      <div class="filterrow range" role="group" aria-label="기간 거르기">
+        <input id="filterFrom" type="date" aria-label="시작 날짜">
+        <span aria-hidden="true">~</span>
+        <input id="filterTo" type="date" aria-label="끝 날짜">
       </div>
       <div class="only" role="group" aria-labelledby="onlyTitle">
         <b id="onlyTitle">이런 내용이 적힌 기록만 보기</b>
@@ -314,6 +325,8 @@
         <label class="toggle"><input id="onlyQuestion" type="checkbox"><span>헷갈렸던 것</span></label>
       </div>
       <p id="status" class="sub" role="status"></p>
+      <button type="button" id="exportNotes" class="export">AI에 쓸 수 있게 파일로 저장</button>
+      <div id="filterAd" hidden></div>
     </div>
     <div id="list"></div>
   </section>

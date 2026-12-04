@@ -13,6 +13,10 @@ export const adsConfig = {
   // PC · 기록하기와 찾아보기 양옆의 긴 배너 (화면 너비 1200px 이상일 때)
   sideLeft: { unit: "DAN-5A96MtEUuzr5nObp", width: 160, height: 600 },
   sideRight: { unit: "DAN-vvgjpNn2AmsoO0gZ", width: 160, height: 600 },
-  // PC · 찾아보기: 기록 카드 사이에 최대 2개 (단위 ID 2개)
-  listPc: { units: ["DAN-Uz7PnogiqWkHeEVR", "DAN-Uud0nQgR5tuD0UA5"], width: 300, height: 250 },
+  // PC · 찾아보기: 기록 카드 사이 (5개마다 1개)
+  // 찾아보기 전체 광고는 최대 4개. 너비 900~1199px에서는 필터 아래 광고가 있어 목록에는 3개까지만 씁니다.
+  listPc: { units: ["DAN-Uz7PnogiqWkHeEVR", "DAN-Uud0nQgR5tuD0UA5", "DAN-X7rxyDZIWMyFF7xF", "DAN-GNC1szY6yDDUSYHW"], width: 300, height: 250 },
+  // PC · 너비 900~1199px(양옆 배너가 없을 때)의 빈 공간: 찾아보기 필터 아래, 기록하기 아래
+  filterPc: { unit: "DAN-OKiE2FPDbRSgvSCT", width: 300, height: 250 },
+  recordPc: { unit: "DAN-fOLwSD234mYKhTgi", width: 300, height: 250 },
 };

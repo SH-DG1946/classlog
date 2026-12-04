@@ -210,6 +210,7 @@ function renderStep() {
   $("cancel").hidden = !editing;
   $("next").textContent = editing ? "수정 저장" : step === 3 ? "저장하기" : "다음";
   $("recordAd").hidden = !!editing || step === 1 || !$("recordAd").childElementCount;
+  $("recordAdPc").hidden = !!editing;
   renderHistory();
 }
 function goTo(n, dir) {
@@ -354,7 +355,12 @@ const AD_SDK = "https://t1.kakaocdn.net/kas/static/ba.min.js";
 let browseAds = [], adMode = "", adScript = null, adSeq = 0, adTimer = 0;
 const hasSideAds = !!(adsConfig.sideLeft.unit || adsConfig.sideRight.unit);
 const listAdSpec = () => (wide.matches ? adsConfig.listPc : adsConfig.listPhone);
-const listUnits = () => listAdSpec().units.filter(Boolean);
+// 너비 900~1199px(PC인데 양옆 배너가 없을 때)는 필터 아래 광고가 따로 있어 목록 광고를 하나 줄여 찾아보기 전체를 4개로 맞춥니다.
+const mid = matchMedia("(min-width: 900px) and (max-width: 1199px)");
+const listUnits = () => {
+  const units = listAdSpec().units.filter(Boolean);
+  return wide.matches && mid.matches && adsConfig.filterPc?.unit ? units.slice(0, 3) : units;
+};
 function loadAdScript() {
   // 나중에 만든 광고 자리도 읽도록 스크립트를 다시 붙입니다. (한꺼번에 만들어지면 한 번만)
   clearTimeout(adTimer);
@@ -405,6 +411,11 @@ function setupAds() {
   browseAds = [];
   adMode = "";
   putAd("recordAd", adsConfig.recordPhone);
+  putAd("filterAd", adsConfig.filterPc || {});
+  putAd("recordAdPc", adsConfig.recordPc || {});
+  // 보이는 때는 CSS(너비 900~1199px)가 정합니다.
+  $("filterAd").hidden = false;
+  $("recordAdPc").hidden = false;
   putAd("sideL", adsConfig.sideLeft);
   putAd("sideR", adsConfig.sideRight);
 }
@@ -424,6 +435,7 @@ function drawList(parts, count) {
 }
 // 화면 크기가 바뀌어 휴대폰과 PC가 서로 바뀌면 목록의 광고를 다시 짭니다.
 wide.addEventListener("change", () => { if (loaded) renderList(); });
+mid.addEventListener("change", () => { if (loaded) renderList(); });
 
 // ---------- 찾아보기 ----------
 function renderFilterSubjects() {
@@ -457,8 +469,10 @@ function renderCard(n) {
   }
   return card;
 }
+let shown = [];
 function renderList() {
   if (!loaded) {
+    shown = [];
     const wait = el("div", "wait");
     wait.append(el("div", "spinner"), el("span", "", "기록을 불러오는 중…"));
     $("status").textContent = "";
@@ -469,12 +483,14 @@ function renderList() {
     const text = `${n.subject} ${n.content} ${n.question} ${n.exam || ""}`.toLowerCase();
     return words.every((w) => text.includes(w))
       && (!filterSubject || n.subject === filterSubject)
-      && (!$("filterDate").value || n.date === $("filterDate").value)
+      && (!$("filterFrom").value || n.date >= $("filterFrom").value)
+      && (!$("filterTo").value || n.date <= $("filterTo").value)
       && (!$("onlyImportant").checked || n.important || n.exam)
       && (!$("onlyQuestion").checked || n.question);
   }).sort((a, b) => b.date.localeCompare(a.date) || b.period - a.period || b.createdAt - a.createdAt);
 
-  // 기록 5개마다 광고 하나 (휴대폰 최대 4개, PC 최대 2개). 맨 끝에는 넣지 않습니다.
+  shown = found;
+  // 기록 5개마다 광고 하나 (찾아보기 전체 최대 4개). 맨 끝에는 넣지 않습니다.
   const adCount = Math.min(listUnits().length, Math.floor((found.length - 1) / AD_EVERY));
   const cuts = new Set(Array.from({ length: adCount }, (_, j) => (j + 1) * AD_EVERY));
   const parts = [[]];
@@ -493,6 +509,50 @@ function renderList() {
   $("status").textContent = `${found.length}개 / 전체 ${notes.length}개`;
 }
 
+// ---------- 파일로 저장 (지금 찾아보기에 보이는 기록, AI에 올려 쓰기 좋게 마크다운) ----------
+function exportNotes() {
+  if (!shown.length) return toast("저장할 기록이 없어요.");
+  const list = [...shown].sort((a, b) => a.date.localeCompare(b.date) || a.period - b.period || (a.createdAt || 0) - (b.createdAt || 0));
+  const from = list[0].date, to = list.at(-1).date;
+  const conds = [];
+  if (filterSubject) conds.push(`과목: ${filterSubject}`);
+  if ($("search").value.trim()) conds.push(`검색어: ${$("search").value.trim()}`);
+  if ($("filterFrom").value || $("filterTo").value) conds.push(`기간: ${$("filterFrom").value || "처음"} ~ ${$("filterTo").value || "지금"}`);
+  if ($("onlyImportant").checked) conds.push("시험에 중요한 것만");
+  if ($("onlyQuestion").checked) conds.push("헷갈렸던 것만");
+  const indent = (t) => t.trim().replace(/\n/g, "\n  ");
+  const lines = [
+    "# 쉬는 시간 기록장",
+    "",
+    "학생이 수업 직후 직접 적은 학습 기록이다. 날짜순(오래된 것부터)으로 정리했다.",
+    `- 기록 기간: ${from} ~ ${to}`,
+    `- 기록 수: ${list.length}개`,
+    ...(conds.length ? [`- 거른 조건: ${conds.join(", ")}`] : []),
+    "",
+  ];
+  let day = "";
+  for (const n of list) {
+    if (n.date !== day) {
+      day = n.date;
+      const wd = new Date(`${day}T00:00:00`).toLocaleDateString("ko-KR", { weekday: "short" });
+      lines.push(`## ${day} (${wd})`, "");
+    }
+    lines.push(`### ${n.subject} · ${n.period}교시`, `- 배운 것: ${indent(n.content || "")}`);
+    if (n.question) lines.push(`- 헷갈린 것: ${indent(n.question)}`);
+    if (n.exam) lines.push(`- 시험에 중요한 것: ${indent(n.exam)}`);
+    else if (n.important) lines.push("- 시험에 중요한 것: (중요 표시만 있음)");
+    lines.push("");
+  }
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `쉬는 시간 기록 ${from} ~ ${to}.md`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`${list.length}개 기록을 파일로 저장했어요.`);
+}
 
 // ---------- 게스트로 둘러보기 (로그인 없이, 이 화면에서만 보이고 저장되지 않아요) ----------
 const SAMPLE = [
@@ -717,13 +777,18 @@ async function start() {
       $("form").requestSubmit();
     }
   });
-  for (const id of ["search", "filterDate", "onlyImportant", "onlyQuestion"]) {
+  const syncRange = () => { $("filterTo").min = $("filterFrom").value; $("filterFrom").max = $("filterTo").value; };
+  $("filterFrom").addEventListener("input", syncRange);
+  $("filterTo").addEventListener("input", syncRange);
+  for (const id of ["search", "filterFrom", "filterTo", "onlyImportant", "onlyQuestion"]) {
     $(id).addEventListener("input", renderList);
   }
   const clearFilters = () => {
-    filterSubject = $("search").value = $("filterDate").value = "";
+    $("filterFrom").max = $("filterTo").min = "";
+    filterSubject = $("search").value = $("filterFrom").value = $("filterTo").value = "";
     $("onlyImportant").checked = $("onlyQuestion").checked = false;
   };
+  $("exportNotes").onclick = exportNotes;
   $("reset").onclick = () => { clearFilters(); renderFilterSubjects(); renderList(); };
   // 다음 날 다시 열면 빈 질문의 날짜를 오늘로 바꿉니다.
   document.addEventListener("visibilitychange", () => {
