@@ -108,6 +108,15 @@
   .fmt{display:flex;align-items:center;gap:6px;margin-top:10px}
   .fmt button{min-height:36px;width:40px;padding:0;border-radius:12px}
   .fmt span{font-size:.8rem;color:var(--sub,#777);margin-left:6px}
+  .syncbanner{display:flex;align-items:center;gap:8px;margin:8px 0;padding:10px 14px;border-radius:16px;background:var(--card);border:2px solid var(--main);font-size:.88rem;line-height:1.5}
+  .syncbanner.warn{border-color:#d9534f}
+  .syncbanner span{flex:1}
+  .syncbanner button{flex:none;font-weight:700}
+  .filesync{margin-top:22px;padding-top:14px;border-top:2px solid var(--line)}
+  .filesync h3{margin:0 0 6px;font-size:1.05rem}
+  .keepwarn{margin-top:8px;color:#c0392b}
+  .syncbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  .syncbtns button{flex:1 1 160px;min-height:46px;padding:0 14px}
   .actions{display:flex;gap:8px;margin-top:18px}
   .actions button{padding:0 24px}
   #next{flex:1;font-size:1.05rem}
@@ -249,6 +258,7 @@
 <div id="frame">
 <div id="sideL" class="side"></div>
 <main id="screens">
+  <div id="syncBanner" class="syncbanner" role="status" hidden><span></span><button type="button" class="link"></button></div>
   <section id="login" class="screen" hidden>
     <div class="notes" aria-hidden="true">
       <div><b>수학</b>꼭짓점부터 확인하기</div>
@@ -360,6 +370,17 @@
       <input id="forceSlide" type="checkbox">
       <span>화면을 옆으로 미는 효과 켜기<small>이 기기는 '동작 줄이기'가 켜져 있어서, 이걸 끄면 화면이 겹쳐지며 바뀌어요.</small></span>
     </label>
+    <section id="fileSync" class="filesync">
+      <h3>기록 파일로 저장</h3>
+      <p id="syncNote" class="sub"></p>
+      <p class="sub keepwarn"><b>꼭 지키기:</b> 기록 파일은 구글 드라이브에 저장하고, 실수로 지우지 않게 조심해 주세요.</p>
+      <div class="syncbtns">
+        <button type="button" id="syncConnect">파일 연결하기 (자동 저장)</button>
+        <button type="button" id="syncSave">지금 파일로 저장</button>
+        <button type="button" id="syncLoad">저장한 파일 불러오기</button>
+      </div>
+      <input id="syncPick" type="file" accept=".json,application/json" hidden>
+    </section>
     <div class="actions settings">
       <button type="button" id="closeSettings">취소</button>
       <button type="button" id="saveSettings" class="primary">저장</button>

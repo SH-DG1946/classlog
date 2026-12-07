@@ -1,6 +1,7 @@
 import { firebaseConfig } from "./firebase-config.js";
 import { driveClientId } from "./drive-config.js";
 import { adsConfig } from "./ads-config.js";
+import * as fsync from "./filesync.js";
 
 const V = "https://www.gstatic.com/firebasejs/13.4.0";
 const $ = (id) => document.getElementById(id);
@@ -153,6 +154,7 @@ function transition(dir, update, target = $("screens")) {
 function setView(name) {
   view = name;
   for (const id of ["login", "record", "browse", "settingsScreen"]) $(id).hidden = id !== name;
+  if (typeof updateSync === "function") updateSync();
   $("top").hidden = name === "login";
   // 설정과 수정 화면은 한 단계 들어간 화면이라 아래 탭을 감춥니다.
   const pushed = name === "login" || name === "settingsScreen" || (name === "record" && !!editing);
@@ -623,6 +625,219 @@ function exportNotes(toDrive) {
   });
 }
 
+// ---------- 기록 파일(JSON) 저장 ----------
+// 파일을 연결하면 기록은 그 파일에 바로 저장되고, Firebase는 파일이 없거나 저장에 실패했을 때만 임시로 씁니다.
+const KEEP = "기기끼리 기록을 이어 쓰려면 이 파일을 구글 드라이브에 저장해 두고, 다른 기기에서 '저장한 파일 불러오기'로 열어 주세요. 이 파일을 지우면 기록을 잃을 수 있으니 절대 삭제하지 마세요!";
+let syncHandle = null, syncState = "none", syncInit = false, fileLoaded = false, fsNotes = [], fbNotes = [], snapLoaded = false;
+let fbApi = null, writing = Promise.resolve(), migrating = false;
+const pending = new Set();
+const newId = () => `f_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const isFileId = (id) => String(id).startsWith("f_");
+const fileOk = () => !!syncHandle && syncState === "ok" && fileLoaded;
+const lastKey = () => `classlog.lastSave.${user?.uid}`;
+const dismissKey = () => `classlog.syncHint.${user?.uid}`;
+function lastSaved() { try { return Number(localStorage.getItem(lastKey())) || 0; } catch { return 0; } }
+function markSaved() { try { localStorage.setItem(lastKey(), String(Date.now())); } catch {} updateSync(); }
+function ago(ms) {
+  const d = Math.floor((Date.now() - ms) / 86400000);
+  return d <= 0 ? "오늘" : `${d}일 전`;
+}
+function refresh() {
+  notes = [...fsNotes, ...fbNotes];
+  loaded = syncInit && (fileOk() || snapLoaded);
+  renderFilterSubjects();
+  renderList();
+}
+function updateSync() {
+  const sec = $("fileSync"), banner = $("syncBanner");
+  if (!user || user.guest) { sec.hidden = true; banner.hidden = true; return; }
+  sec.hidden = false;
+  const t = lastSaved();
+  const when = t ? `마지막으로 저장한 때: ${ago(t)}` : "아직 파일로 저장한 적이 없어요.";
+  const ok = fsync.supported;
+  $("syncConnect").hidden = !ok;
+  let note = "", msg = "", warn = false, act = "", fn = null;
+  if (!ok) {
+    note = "이 기기(브라우저)는 파일 자동 저장이 되지 않아요. 기록은 임시로 서버(Firebase)에 저장되고, 잃지 않으려면 가끔 '지금 파일로 저장'을 눌러 파일을 구글 드라이브에 보관해 주세요. " + KEEP + " " + when;
+    if (!t || Date.now() - t > 7 * 86400000) { msg = "이 기기는 파일 자동 저장이 안 돼요. 설정에서 '지금 파일로 저장'을 눌러 파일을 구글 드라이브에 보관해 주세요. 지우면 안 돼요!"; warn = true; act = "설정"; fn = () => $("openSettings").click(); }
+  } else if (syncState === "ok") {
+    note = `연결된 파일: ${syncHandle.name} — 기록이 이 파일에 바로 저장돼요. ` + KEEP + " " + when;
+  } else if (syncState === "ask") {
+    note = "저장 파일 연결이 끊겨서 새 기록은 임시로 서버에 저장돼요. '다시 허용'을 눌러 주세요. " + when;
+    msg = "기록 파일 연결이 끊겼어요. 다시 허용해 주세요."; warn = true; act = "다시 허용"; fn = () => reconnect();
+  } else if (syncState === "bad") {
+    note = "연결한 파일을 읽을 수 없어요. 파일이 지워졌거나 망가졌을 수 있어요. '파일 연결하기'로 다시 연결해 주세요. 그동안 기록은 임시로 서버에 저장돼요.";
+    msg = "연결한 기록 파일을 읽을 수 없어요. 다시 연결해 주세요."; warn = true; act = "다시 연결"; fn = () => connectFile();
+  } else {
+    note = "파일을 연결하면 기록이 그 파일에 바로 저장돼요. 연결하지 않으면 기록은 서버(Firebase)에 저장돼요. " + KEEP + " " + when;
+    msg = ok ? "기록 파일이 연결되지 않았어요! 지금 연결해 두면 기록을 파일에 안전하게 저장해요." : "";
+    warn = true; act = "지금 연결"; fn = () => connectFile();
+  }
+  $("syncNote").textContent = note;
+  $("syncSave").textContent = ok ? "지금 파일로 저장" : "지금 파일로 저장 (꼭 눌러 주세요)";
+  const show = msg && (view === "record" || view === "browse");
+  banner.hidden = !show;
+  if (show) {
+    banner.classList.toggle("warn", warn);
+    banner.firstElementChild.textContent = msg;
+    const b = banner.lastElementChild;
+    b.textContent = act;
+    b.onclick = fn;
+  }
+}
+// 쓰기는 한 줄로 순서대로 처리합니다.
+const flush = () => (writing = writing.then(doWrite, doWrite));
+async function doWrite() {
+  if (!fileOk()) return false;
+  try {
+    if (!(await fsync.permission(syncHandle, false))) throw new Error("perm");
+    await fsync.writeTo(syncHandle, fsync.pack(fsNotes));
+    pending.clear();
+    markSaved();
+    return true;
+  } catch {
+    syncState = "ask";
+    spill();
+    updateSync();
+    return false;
+  }
+}
+// 파일에 저장하지 못한 새 기록은 잃지 않도록 서버에 임시로 둡니다.
+function spill() {
+  const ids = [...pending];
+  pending.clear();
+  for (const id of ids) {
+    const n = fsNotes.find((x) => x.id === id);
+    if (!n) continue;
+    fsNotes = fsNotes.filter((x) => x.id !== id);
+    const { id: _, ...d } = n;
+    fbApi?.add(d).catch(() => {});
+  }
+  refresh();
+}
+async function loadFile() {
+  try {
+    const text = await (await syncHandle.getFile()).text();
+    fsNotes = text.trim() ? fsync.unpack(text).map((n) => ({ ...n, id: n.id && isFileId(n.id) ? n.id : newId() })) : [];
+    fileLoaded = true;
+    syncState = "ok";
+  } catch {
+    fsNotes = []; fileLoaded = false; syncState = "bad";
+  }
+}
+async function initSync() {
+  syncHandle = null; syncState = "none"; fileLoaded = false; fsNotes = []; syncInit = false; pending.clear();
+  if (user && !user.guest && fsync.supported) {
+    const h = await fsync.loadHandle(user.uid);
+    if (h) {
+      syncHandle = h;
+      if (await fsync.permission(h, false)) await loadFile(); else syncState = "ask";
+    }
+  }
+  syncInit = true;
+  refresh();
+  updateSync();
+  maybeMigrate();
+}
+async function reconnect() {
+  try {
+    if (!(await fsync.permission(syncHandle, true))) return;
+    if (!fileLoaded) await loadFile(); else syncState = "ok";
+    if (fileOk()) { await flush(); toast("파일 연결을 다시 켰어요."); }
+  } catch {}
+  refresh(); updateSync(); maybeMigrate();
+}
+// 서버에 임시로 남은 기록을 파일로 옮기고(읽어서 확인한 뒤) 서버에서 지웁니다.
+async function maybeMigrate() {
+  if (migrating || !fileOk() || !snapLoaded || !fbNotes.length) return;
+  migrating = true;
+  try {
+    const have = new Set(fsNotes.map(fsync.keyOf));
+    const moved = fbNotes.filter((n) => !have.has(fsync.keyOf(n)));
+    const copies = moved.map(({ id, createdAt, ...d }) => ({ ...d, createdAt, id: newId() }));
+    fsNotes = [...copies, ...fsNotes];
+    if (!(await flush())) return;
+    const back = fsync.unpack(await (await syncHandle.getFile()).text());
+    const stored = new Set(back.map(fsync.keyOf));
+    const safe = fbNotes.filter((n) => stored.has(fsync.keyOf(n)));
+    for (const n of safe) await fbApi.remove(n.id).catch(() => {});
+    if (moved.length) toast(`서버에 임시로 있던 기록 ${moved.length}개를 파일로 옮겼어요.`);
+  } catch {} finally { migrating = false; refresh(); }
+}
+// 기록 추가·수정·삭제: 파일이 연결돼 있으면 파일에, 아니면 서버에 저장합니다.
+function composeApi(fb) {
+  fbApi = fb;
+  return {
+    saveSubjects: fb.saveSubjects,
+    add: async (data) => {
+      if (!fileOk()) return fb.add(data);
+      const id = newId();
+      fsNotes = [{ ...data, id }, ...fsNotes];
+      pending.add(id);
+      refresh();
+      await flush();   // 실패하면 doWrite가 서버로 옮겨 둡니다.
+    },
+    update: async (id, data) => {
+      if (!isFileId(id)) return fb.update(id, data);
+      fsNotes = fsNotes.map((n) => (n.id === id ? { ...n, ...data } : n));
+      refresh();
+      if (!(await flush())) throw new Error("file-write");
+    },
+    remove: async (id) => {
+      if (!isFileId(id)) return fb.remove(id);
+      fsNotes = fsNotes.filter((n) => n.id !== id);
+      refresh();
+      if (!(await flush())) throw new Error("file-write");
+    },
+  };
+}
+async function importNotes(list) {
+  const have = new Set(notes.map(fsync.keyOf));
+  const add = list.filter((n) => !have.has(fsync.keyOf(n)));
+  for (const { id, ...n } of add) await api.add(n);
+  return add.length;
+}
+async function connectFile() {
+  try {
+    const existing = confirm("이미 저장해 둔 기록 파일이 있나요?\n\n확인 = 그 파일을 골라 연결해요 (기록이 합쳐져요)\n취소 = 새 파일을 만들어 연결해요");
+    const h = existing ? await fsync.pickExisting() : await fsync.pickNew();
+    if (!(await fsync.permission(h, true))) return toast("파일 쓰기를 허용해야 저장이 돼요.");
+    let list = [];
+    if (existing) list = fsync.unpack(await (await h.getFile()).text());
+    let kept = true;
+    try { await fsync.saveHandle(user.uid, h); } catch { kept = false; }
+    syncHandle = h;
+    const mine = fsNotes.filter((n) => !list.some((x) => x.id === n.id));
+    fsNotes = [...mine, ...list.map((n) => ({ ...n, id: n.id && isFileId(n.id) ? n.id : newId() }))];
+    fileLoaded = true; syncState = "ok";
+    await flush();
+    refresh(); updateSync();
+    toast(kept ? "파일을 연결했어요. 이제 기록이 파일에 저장돼요." : "파일을 연결했지만 이 브라우저가 기억하지 못해서, 다음에 열면 다시 연결해야 해요.");
+    maybeMigrate();
+  } catch (e) {
+    if (e?.name === "AbortError") return;
+    toast(e?.message === "not-classlog" || e instanceof SyntaxError ? "쉬는 시간 기록장에서 저장한 파일이 아니에요." : "파일을 연결하지 못했어요.");
+  }
+  updateSync();
+}
+function saveNow() {
+  if (!notes.length) return toast("저장할 기록이 아직 없어요.");
+  const blob = new Blob([fsync.pack(notes)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `쉬는 시간 기록장 ${today()}.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  markSaved();
+  toast(`기록 ${notes.length}개를 파일로 저장했어요. 구글 드라이브에 보관하고 지우지 마세요.`);
+}
+async function loadPicked(file) {
+  try {
+    const n = await importNotes(fsync.unpack(await file.text()));
+    toast(n ? `기록 ${n}개를 불러왔어요.` : "가져올 새 기록이 없어요. 이미 다 있어요.");
+  } catch { toast("쉬는 시간 기록장에서 저장한 파일이 아니에요."); }
+}
+
 // ---------- 게스트로 둘러보기 (로그인 없이, 이 화면에서만 보이고 저장되지 않아요) ----------
 const SAMPLE = [
   ["수학", "함수의 합성은 안쪽 함수부터 계산한다. (f∘g)(x) = f(g(x))", "f∘g와 g∘f가 왜 다른지 헷갈림", "합성함수 계산 문제"],
@@ -685,12 +900,12 @@ async function start() {
   });
   const col = () => db_.collection(db, "users", user.uid, "notes");
   const settingsRef = () => db_.doc(db, "users", user.uid, "settings", "subjects");
-  api = {
+  api = composeApi({
     add: (data) => db_.addDoc(col(), data),
     update: (id, data) => db_.updateDoc(db_.doc(col(), id), data),
     remove: (id) => db_.deleteDoc(db_.doc(col(), id)),
     saveSubjects: (list) => db_.setDoc(settingsRef(), { list }),
-  };
+  });
 
   // 구글 드라이브 저장: 이 앱이 만든 파일만 다루는 권한(drive.file)으로 '쉬는 시간 기록장' 폴더에 올립니다.
   let driveToken = "", driveUntil = 0, gis = null;
@@ -846,7 +1061,7 @@ async function start() {
     const job = old ? api.update(old.id, data) : api.add({ ...data, createdAt: Date.now() });
     job.catch(() => {
       if (!old) { fill(backup); goTo(1); setView("record"); saveDraft(); }
-      alert(`저장하지 못했어요. Firestore 보안 규칙을 확인해 주세요.\n\n${data.content}`);
+      alert(`저장하지 못했어요. 파일 연결이나 Firestore 보안 규칙을 확인해 주세요.\n\n${data.content}`);
     });
     if (old) endEdit();
     else {
@@ -923,6 +1138,10 @@ async function start() {
     filterSubject = $("search").value = $("filterFrom").value = $("filterTo").value = "";
     $("onlyImportant").checked = $("onlyQuestion").checked = false;
   };
+  $("syncConnect").onclick = connectFile;
+  $("syncSave").onclick = saveNow;
+  $("syncLoad").onclick = () => $("syncPick").click();
+  $("syncPick").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) loadPicked(f); };
   $("exportFile").onclick = () => exportNotes(false);
   $("exportDrive").onclick = () => exportNotes(true);
   $("reset").onclick = () => { clearFilters(); renderFilterSubjects(); renderList(); };
@@ -938,7 +1157,7 @@ async function start() {
     unsubscribe?.();
     const fromLogin = !$("login").hidden;
     user = u;
-    notes = [];
+    notes = []; fbNotes = []; fsNotes = []; snapLoaded = false; fileLoaded = false; syncInit = false;
     loaded = false;
     editing = null;
     clearFilters();
@@ -948,22 +1167,23 @@ async function start() {
     loading("");
     if (!u) return setView("login");
     setupAds();
+    initSync();
     restoreDraft();
     renderFilterSubjects();
     renderList();
     if (fromLogin) go("record", "forward"); else setView("record");
     let first = true;
     const stopNotes = db_.onSnapshot(col(), { includeMetadataChanges: true }, (snap) => {
-      notes = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      fbNotes = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       // 캐시가 비어 있으면 서버 답이 올 때까지 불러오는 중으로 둡니다.
-      loaded = !(!notes.length && snap.metadata.fromCache && navigator.onLine);
+      snapLoaded = !(!fbNotes.length && snap.metadata.fromCache && navigator.onLine);
+      refresh();
       if (first && notes.length) { first = false; if (isBlank()) suggestPeriod(); }
-      renderFilterSubjects();
-      renderList();
+      maybeMigrate();
       if (snap.metadata.hasPendingWrites) $("status").textContent += " · 서버에 올리는 중";
     }, () => {
-      loaded = true;
-      renderList();
+      snapLoaded = true;
+      refresh();
       toast("기록을 불러오지 못했어요. 보안 규칙을 확인해 주세요.");
     });
     const stopSettings = db_.onSnapshot(settingsRef(), { includeMetadataChanges: true }, (snap) => {
