@@ -42,6 +42,21 @@ function toast(text) {
   clearTimeout(msgTimer);
   msgTimer = setTimeout(() => $("msg").replaceChildren(), 2600);
 }
+// 굵게 **글**, 밑줄 __글__ 표시를 안전하게(innerHTML 없이) 꾸며서 보여 줍니다.
+function rich(parent, text) {
+  const re = /\*\*([^*]+?)\*\*|__([^_]+?)__/g;
+  let last = 0, m;
+  text = String(text || "");
+  while ((m = re.exec(text))) {
+    if (m.index > last) parent.append(text.slice(last, m.index));
+    parent.append(el(m[1] != null ? "strong" : "u", "", m[1] ?? m[2]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) parent.append(text.slice(last));
+  return parent;
+}
+const md = (s) => String(s || "").replace(/__([^_]+?)__/g, "<u>$1</u>");
+const plain = (s) => String(s || "").replace(/\*\*([^*]+?)\*\*|__([^_]+?)__/g, (_, b, u) => b ?? u);
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -193,7 +208,7 @@ function renderHistory() {
   const past = FIELDS.slice(0, step - 1).map((id, i) => {
     const box = el("div", "past");
     const text = el("div");
-    text.append(el("small", "", SAID[i]), el("p", "", $(id).value.trim() || "(적지 않았어요)"));
+    text.append(el("small", "", SAID[i]), rich(el("p"), $(id).value.trim() || "(적지 않았어요)"));
     const fix = button("수정", "link", () => goTo(i + 1, "back"));
     fix.setAttribute("aria-label", `'${SAID[i]}' 수정`);
     box.append(text, fix);
@@ -468,18 +483,30 @@ function renderCard(n) {
     api.remove(n.id).catch(() => toast("삭제하지 못했어요."));
   });
   head.append(tag, el("span", "when", n.period ? `${n.period}교시` : "기타"), edit, del);
-  card.append(head, el("p", "body", n.content));
+  card.append(head, rich(el("p", "body"), n.content));
   // 예전에 '중요'만 체크한 기록은 글 대신 안내 문장을 보여 줍니다.
   const exam = n.exam || (n.important ? "시험에 중요하다고 표시해 둔 기록이에요." : "");
   for (const [text, kind, i] of [[n.question, "q", 1], [exam, "exam", 2]]) {
     if (!text) continue;
     const box = el("div", `note ${kind}`);
-    box.append(el("b", "", SAID[i]), document.createTextNode(text));
+    box.append(el("b", "", SAID[i]));
+    rich(box, text);
     card.append(box);
   }
   return card;
 }
 let shown = [];
+function wrapSelection(mark) {
+  const t = document.activeElement?.tagName === "TEXTAREA" ? document.activeElement : $(FIELDS[Math.max(step, 1) - 1]);
+  if (!t || t.tagName !== "TEXTAREA") return;
+  const { selectionStart: s, selectionEnd: e, value: v } = t;
+  const sel = v.slice(s, e);
+  if (!sel) { toast("꾸미고 싶은 글을 먼저 드래그해서 선택하세요."); return; }
+  const on = v.slice(s - 2, s) === mark && v.slice(e, e + 2) === mark;
+  t.setRangeText(on ? sel : mark + sel + mark, on ? s - 2 : s, on ? e + 2 : e, "select");
+  t.dispatchEvent(new Event("input", { bubbles: true }));
+  t.focus();
+}
 function renderList() {
   if (!loaded) {
     shown = [];
@@ -490,7 +517,7 @@ function renderList() {
   }
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
   const found = notes.filter((n) => {
-    const text = `${n.subject} ${n.content} ${n.question} ${n.exam || ""}`.toLowerCase();
+    const text = `${n.subject} ${plain(n.content)} ${plain(n.question)} ${plain(n.exam || "")}`.toLowerCase();
     return words.every((w) => text.includes(w))
       && (!filterSubject || n.subject === filterSubject)
       && (!$("filterFrom").value || n.date >= $("filterFrom").value)
@@ -558,9 +585,9 @@ function exportNotes(toDrive) {
       const wd = new Date(`${day}T00:00:00`).toLocaleDateString("ko-KR", { weekday: "short" });
       lines.push(`## ${day} (${wd})`, "");
     }
-    lines.push(`### ${n.subject} · ${n.period}교시`, `- 배운 것: ${indent(n.content || "")}`);
-    if (n.question) lines.push(`- 헷갈린 것: ${indent(n.question)}`);
-    if (n.exam) lines.push(`- 시험에 중요한 것: ${indent(n.exam)}`);
+    lines.push(`### ${n.subject} · ${n.period}교시`, `- 배운 것: ${indent(md(n.content))}`);
+    if (n.question) lines.push(`- 헷갈린 것: ${indent(md(n.question))}`);
+    if (n.exam) lines.push(`- 시험에 중요한 것: ${indent(md(n.exam))}`);
     else if (n.important) lines.push("- 시험에 중요한 것: (중요 표시만 있음)");
     lines.push("");
   }
@@ -771,6 +798,10 @@ async function start() {
     go("record", "forward");
   };
   $("guest").onclick = enterGuest;
+  for (const [id, mark] of [["fmtB", "**"], ["fmtU", "__"]]) {
+    $(id).addEventListener("mousedown", (e) => e.preventDefault());
+    $(id).onclick = () => wrapSelection(mark);
+  }
 
   $("logout").onclick = async () => {
     if (user?.guest) return location.reload();

@@ -105,6 +105,9 @@
   .step h2{font-size:1.45rem;margin:20px 0 4px}
   .step .sub{margin-bottom:8px}
   .step textarea{margin-top:6px;display:block}
+  .fmt{display:flex;align-items:center;gap:6px;margin-top:10px}
+  .fmt button{min-height:36px;width:40px;padding:0;border-radius:12px}
+  .fmt span{font-size:.8rem;color:var(--sub,#777);margin-left:6px}
   .actions{display:flex;gap:8px;margin-top:18px}
   .actions button{padding:0 24px}
   #next{flex:1;font-size:1.05rem}
@@ -282,6 +285,11 @@
         </div>
         <div id="pane">
           <div id="history"></div>
+          <div class="fmt" id="fmt" role="toolbar" aria-label="글 꾸미기">
+            <button type="button" id="fmtB" aria-label="굵게" title="굵게"><b>B</b></button>
+            <button type="button" id="fmtU" aria-label="밑줄" title="밑줄"><u>U</u></button>
+            <span>글을 드래그한 뒤 눌러요</span>
+          </div>
           <div class="step" data-step="1">
             <h2><label for="content">오늘은 무엇을 배웠나요?</label></h2>
             <textarea id="content" rows="4" maxlength="5000"></textarea>
