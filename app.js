@@ -85,8 +85,8 @@ function loading(text) {
 const wide = matchMedia("(min-width: 900px)");
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const MOTION_KEY = "classlog-motion";
-let forceSlide = false, finishMove = null;
-try { forceSlide = localStorage.getItem(MOTION_KEY) === "slide"; } catch {}
+let motionPref = "auto", finishMove = null;
+try { const m = localStorage.getItem(MOTION_KEY); motionPref = m === "fade" ? "fade" : m === "slide" ? "slide" : "auto"; } catch {}
 
 function copyOf(node) {
   const ghost = node.cloneNode(true);
@@ -116,7 +116,7 @@ function transition(dir, update, target = $("screens")) {
 
   const forward = dir === "forward";
   // 넓은 화면(PC)에서는 항상 부드럽게 겹쳐 바꾸고, 밀기 효과는 휴대폰에서만 씁니다.
-  const slide = !wide.matches && (forceSlide || !calm.matches);
+  const slide = !wide.matches && (motionPref === "slide" || (motionPref === "auto" && !calm.matches));
   layer.style.zIndex = forward || !slide ? "1" : "3";
   // 새 화면이 위에 올 때는 이전 화면이 아래로 비치지 않도록 높이를 맞춥니다.
   Object.assign(target.style, { position: "relative", zIndex: "2", pointerEvents: "none", minHeight: forward && slide ? `${from.height}px` : "" });
@@ -153,11 +153,11 @@ function transition(dir, update, target = $("screens")) {
 }
 function setView(name) {
   view = name;
-  for (const id of ["login", "record", "browse", "settingsScreen"]) $(id).hidden = id !== name;
+  for (const id of ["login", "record", "browse", "settingsScreen", "appScreen"]) $(id).hidden = id !== name;
   if (typeof updateSync === "function") updateSync();
   $("top").hidden = name === "login";
   // 설정과 수정 화면은 한 단계 들어간 화면이라 아래 탭을 감춥니다.
-  const pushed = name === "login" || name === "settingsScreen" || (name === "record" && !!editing);
+  const pushed = name === "login" || name === "settingsScreen" || name === "appScreen" || (name === "record" && !!editing);
   $("tabs").hidden = pushed;
   document.body.classList.toggle("pushed", pushed);
   document.body.classList.toggle("sidebanners", hasSideAds && (name === "record" || name === "browse"));
@@ -659,18 +659,18 @@ function updateSync() {
   let note = "", msg = "", warn = false, act = "", fn = null;
   if (!ok) {
     note = "이 기기(브라우저)는 파일 자동 저장이 되지 않아요. 기록은 임시로 서버(Firebase)에 저장되고, 잃지 않으려면 가끔 '지금 파일로 저장'을 눌러 파일을 구글 드라이브에 보관해 주세요. " + KEEP + " " + when;
-    if (!t || Date.now() - t > 7 * 86400000) { msg = "이 기기는 파일 자동 저장이 안 돼요. 설정에서 '지금 파일로 저장'을 눌러 파일을 구글 드라이브에 보관해 주세요. 지우면 안 돼요!"; warn = true; act = "설정"; fn = () => $("openSettings").click(); }
+    if (!t || Date.now() - t > 7 * 86400000) { msg = "이 기기는 파일 자동 저장이 안 돼요. 설정에서 '지금 파일로 저장'을 눌러 파일을 구글 드라이브에 보관해 주세요. 지우면 안 돼요!"; warn = true; act = "설정"; fn = () => $("openApp").click(); }
   } else if (syncState === "ok") {
     note = `연결된 파일: ${syncHandle.name} — 기록이 이 파일에 바로 저장돼요. ` + KEEP + " " + when;
   } else if (syncState === "ask") {
     note = "저장 파일 연결이 끊겨서 새 기록은 임시로 서버에 저장돼요. '다시 허용'을 눌러 주세요. " + when;
-    msg = "기록 파일 연결이 끊겼어요. 다시 허용해 주세요."; warn = true; act = "다시 허용"; fn = () => reconnect();
+    msg = "기록 파일 연결이 끊겼어요. 다시 허용해 주세요. 파일은 구글 드라이브에 보관하고 지우지 마세요."; warn = true; act = "다시 허용"; fn = () => reconnect();
   } else if (syncState === "bad") {
     note = "연결한 파일을 읽을 수 없어요. 파일이 지워졌거나 망가졌을 수 있어요. '파일 연결하기'로 다시 연결해 주세요. 그동안 기록은 임시로 서버에 저장돼요.";
-    msg = "연결한 기록 파일을 읽을 수 없어요. 다시 연결해 주세요."; warn = true; act = "다시 연결"; fn = () => connectFile();
+    msg = "연결한 기록 파일을 읽을 수 없어요. 다시 연결해 주세요. 파일은 구글 드라이브에 보관해 주세요."; warn = true; act = "다시 연결"; fn = () => connectFile();
   } else {
     note = "파일을 연결하면 기록이 그 파일에 바로 저장돼요. 연결하지 않으면 기록은 서버(Firebase)에 저장돼요. " + KEEP + " " + when;
-    msg = ok ? "기록 파일이 연결되지 않았어요! 지금 연결해 두면 기록을 파일에 안전하게 저장해요." : "";
+    msg = ok ? "기록 파일이 연결되지 않았어요! 파일을 연결하고 구글 드라이브에 저장해 두면 기록을 안전하게 지킬 수 있어요." : "";
     warn = true; act = "지금 연결"; fn = () => connectFile();
   }
   $("syncNote").textContent = note;
@@ -799,7 +799,7 @@ async function importNotes(list) {
 }
 async function connectFile() {
   try {
-    const existing = confirm("이미 저장해 둔 기록 파일이 있나요?\n\n확인 = 그 파일을 골라 연결해요 (기록이 합쳐져요)\n취소 = 새 파일을 만들어 연결해요");
+    const existing = confirm("이미 저장해 둔 기록 파일이 있나요?\n\n확인 = 그 파일을 골라 연결해요 (기록이 합쳐져요)\n취소 = 새 파일을 만들어 연결해요\n\n※ 파일은 구글 드라이브 폴더에 만들어 두면 기기끼리 이어 쓸 수 있어요. 지우지 마세요!");
     const h = existing ? await fsync.pickExisting() : await fsync.pickNew();
     if (!(await fsync.permission(h, true))) return toast("파일 쓰기를 허용해야 저장이 돼요.");
     let list = [];
@@ -1071,22 +1071,30 @@ async function start() {
     toast(navigator.onLine ? "저장했어요!" : "저장했어요. 인터넷이 연결되면 올라가요.");
   };
 
+  let backTo = "record";
+  $("openApp").onclick = () => {
+    backTo = view === "browse" ? "browse" : "record";
+    go("appScreen", "forward", () => {
+      const pc = wide.matches;
+      $("motionOpts").hidden = pc;
+      $("motionNote").textContent = pc ? "PC 같은 넓은 화면에서는 항상 부드럽게 겹쳐지며 바뀌어요." : "화면이 바뀔 때의 움직임을 고를 수 있어요.";
+      for (const r of document.querySelectorAll('input[name="motion"]')) r.checked = r.value === motionPref;
+      updateSync();
+    });
+  };
+  $("closeApp").onclick = () => go(backTo, "back");
+  for (const r of document.querySelectorAll('input[name="motion"]')) {
+    r.onchange = () => {
+      motionPref = r.value;
+      try { if (motionPref === "auto") localStorage.removeItem(MOTION_KEY); else localStorage.setItem(MOTION_KEY, motionPref); } catch {}
+    };
+  }
   $("openSettings").onclick = () => {
     go("settingsScreen", "forward", () => {
-      // 기기에서 동작 줄이기를 켠 경우에만 선택지를 보여 줍니다.
-      $("motionRow").hidden = !calm.matches || wide.matches;
-      $("forceSlide").checked = forceSlide;
       draftList = [...subjects];
       $("newSubject").value = $("settingsError").textContent = "";
       renderSettings();
     });
-  };
-  $("forceSlide").onchange = (e) => {
-    forceSlide = e.target.checked;
-    try {
-      if (forceSlide) localStorage.setItem(MOTION_KEY, "slide");
-      else localStorage.removeItem(MOTION_KEY);
-    } catch {}
   };
   $("addForm").onsubmit = (e) => { e.preventDefault(); addSubject(); };
   $("defaults").onclick = () => {

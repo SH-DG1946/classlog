@@ -44,6 +44,7 @@
   #top{position:relative;z-index:5;display:flex;align-items:center;gap:10px;height:var(--top);max-width:1120px;margin:0 auto;padding:0 20px;background:var(--bg)}
   #top img{width:38px;height:38px;flex:none}
   #top h1{font-size:1.4rem;margin-right:auto;white-space:nowrap}
+  @media (max-width:520px){#top{gap:6px;padding:0 14px}#top h1{font-size:1.12rem}#top img{width:32px;height:32px}#top button{padding:0 12px;min-height:40px;font-size:.85rem;flex:none}}
   #logout{color:var(--sub);font-size:.82rem;padding:0 14px}
   #tabs{position:fixed;z-index:5;left:0;right:0;bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 20px calc(14px + env(safe-area-inset-bottom));background:var(--card);border-radius:28px 28px 0 0;box-shadow:0 -6px 20px rgba(40,36,100,.08)}
   #tabs button{display:flex;align-items:center;justify-content:center;gap:8px;background:transparent;color:var(--sub);font-size:.9rem}
@@ -114,6 +115,13 @@
   .syncbanner button{flex:none;font-weight:700}
   .filesync{margin-top:22px;padding-top:14px;border-top:2px solid var(--line)}
   .filesync h3{margin:0 0 6px;font-size:1.05rem}
+  .filesync.first{margin-top:6px;padding-top:0;border-top:0}
+  .opts{display:grid;gap:8px;margin-top:10px}
+  .opt{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:2px solid var(--line);border-radius:16px;background:var(--card);cursor:pointer}
+  .opt:has(input:checked){border-color:var(--main)}
+  .opt input{width:auto;min-height:0;margin-top:3px}
+  .opt small{display:block;color:var(--sub);font-size:.8rem}
+  #appScreen{max-width:640px}
   .keepwarn{margin-top:8px;color:#c0392b}
   .syncbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
   .syncbtns button{flex:1 1 160px;min-height:46px;padding:0 14px}
@@ -252,6 +260,7 @@
 <header id="top" hidden>
   <img src="./icon.svg" alt="">
   <h1>쉬는 시간 기록장</h1>
+  <button type="button" id="openApp">설정</button>
   <button type="button" id="logout">로그아웃</button>
 </header>
 
@@ -354,6 +363,33 @@
     <div id="list"></div>
   </section>
 
+  <section id="appScreen" class="screen" aria-labelledby="appTitle" hidden>
+    <div class="bar"><h2 id="appTitle">설정</h2></div>
+    <section id="fileSync" class="filesync first">
+      <h3>기록 저장</h3>
+      <p id="syncNote" class="sub"></p>
+      <p class="sub keepwarn"><b>꼭 지키기:</b> 기록 파일은 구글 드라이브에 저장하고, 실수로 지우지 않게 조심해 주세요.</p>
+      <div class="syncbtns">
+        <button type="button" id="syncConnect">파일 연결하기 (자동 저장)</button>
+        <button type="button" id="syncSave">지금 파일로 저장</button>
+        <button type="button" id="syncLoad">저장한 파일 불러오기</button>
+      </div>
+      <input id="syncPick" type="file" accept=".json,application/json" hidden>
+    </section>
+    <section id="motionSec" class="filesync">
+      <h3>화면 움직임</h3>
+      <p id="motionNote" class="sub"></p>
+      <div id="motionOpts" class="opts" role="radiogroup" aria-label="화면 움직임">
+        <label class="opt"><input type="radio" name="motion" value="auto"><span>기기 설정 따르기<small>이 기기의 '동작 줄이기' 설정에 맞춰요.</small></span></label>
+        <label class="opt"><input type="radio" name="motion" value="slide"><span>옆으로 밀기<small>화면이 옆으로 밀리며 바뀌어요.</small></span></label>
+        <label class="opt"><input type="radio" name="motion" value="fade"><span>부드럽게 겹치기<small>화면이 서서히 겹쳐지며 바뀌어요.</small></span></label>
+      </div>
+    </section>
+    <div class="actions settings">
+      <button type="button" id="closeApp" class="primary">완료</button>
+    </div>
+  </section>
+
   <section id="settingsScreen" class="screen" aria-labelledby="settingsTitle" hidden>
     <div class="bar">
       <h2 id="settingsTitle">과목 설정</h2>
@@ -366,21 +402,6 @@
     <p id="settingsError" class="sub" role="alert"></p>
     <ul id="subjectList"></ul>
     <p class="sub">목록에서 삭제해도 이미 적은 기록은 남아요.</p>
-    <label id="motionRow" class="motion" hidden>
-      <input id="forceSlide" type="checkbox">
-      <span>화면을 옆으로 미는 효과 켜기<small>이 기기는 '동작 줄이기'가 켜져 있어서, 이걸 끄면 화면이 겹쳐지며 바뀌어요.</small></span>
-    </label>
-    <section id="fileSync" class="filesync">
-      <h3>기록 파일로 저장</h3>
-      <p id="syncNote" class="sub"></p>
-      <p class="sub keepwarn"><b>꼭 지키기:</b> 기록 파일은 구글 드라이브에 저장하고, 실수로 지우지 않게 조심해 주세요.</p>
-      <div class="syncbtns">
-        <button type="button" id="syncConnect">파일 연결하기 (자동 저장)</button>
-        <button type="button" id="syncSave">지금 파일로 저장</button>
-        <button type="button" id="syncLoad">저장한 파일 불러오기</button>
-      </div>
-      <input id="syncPick" type="file" accept=".json,application/json" hidden>
-    </section>
     <div class="actions settings">
       <button type="button" id="closeSettings">취소</button>
       <button type="button" id="saveSettings" class="primary">저장</button>
